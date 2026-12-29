@@ -27,9 +27,12 @@ se('POST','/auth/jellyfin',{'username':lg['jellyfin_user'],'password':lg['jellyf
 known=se('GET','/settings/sonarr')
 if not any(s['apiKey']==key for s in known):
     x={'name':'Sonarr','hostname':'sonarr','port':8989,'apiKey':key,'useSsl':False,'baseUrl':'','activeProfileId':q['id'],'activeProfileName':q['name'],'activeDirectory':R,
-       'activeAnimeProfileId':q['id'],'activeAnimeProfileName':q['name'],'activeAnimeDirectory':R,'is4k':False,'enableSeasonFolders':True,'isDefault':not any(s['isDefault'] and not s['is4k'] for s in known),'syncEnabled':True,'preventSearch':False}
+       'activeAnimeProfileId':q['id'],'activeAnimeProfileName':q['name'],'activeAnimeDirectory':R,'is4k':False,'enableSeasonFolders':True,'isDefault':not any(s['isDefault'] and not s['is4k'] for s in known),'syncEnabled':True,'preventSearch':False,'animeSeriesType':'standard'}
     t=se('POST','/settings/sonarr/test',{k:x[k] for k in('hostname','port','apiKey','useSsl','baseUrl')}); print('Seerr reaches Sonarr:',bool(t.get('profiles')))
     se('POST','/settings/sonarr',x)
+# Seerr's own choice for anime makes Sonarr search every episode apart, after the season. find-episodes.py does that, but only for what is missing
+for s in se('GET','/settings/sonarr'):
+    if s['apiKey']==key and not s.get('animeSeriesType'): se('PUT',f"/settings/sonarr/{s['id']}",{**{k:v for k,v in s.items() if k!='id'},'animeSeriesType':'standard'}); print('Seerr asks for anime per season')
 print('Sonarr',so('GET','/system/status')['version'],'| folder',[(r['path'],r['accessible']) for r in so('GET','/rootfolder')],'| login',so('GET','/config/host')['authenticationMethod'])
 print('Seerr servers',[(s['name'],s['activeProfileName'],s['activeDirectory']) for s in se('GET','/settings/sonarr')])
 print('indexers',len(so('GET','/indexer')),'download clients',len(so('GET','/downloadclient')))

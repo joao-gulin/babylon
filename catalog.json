@@ -465,6 +465,11 @@
    "id": "babylon-tonight",
    "name": "Nightly \"tonight\" cards",
    "about": "Every day at 04:00: draws tonight's programmes for every channel in channels/."
+  },
+  {
+   "id": "babylon-episodes",
+   "name": "Search missing episodes one by one",
+   "about": "Every 15 minutes: when the search for a whole season left episodes missing, searches those, 10 at a time."
   }
  ]
 }

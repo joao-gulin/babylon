@@ -173,6 +173,7 @@ Closing the app also stops running tasks, but not the servers or the timers.
 
 - **Discover** shows what is popular and what comes out soon, or searches for a title. Labels on the posters say what you already have. Green ones are what you asked for.
 - Open a title and press **Request**. For a show, choose the seasons. **Video quality** lists the quality profiles of Sonarr and Radarr, and *Standard* is the one set in Seerr. They keep one quality for each title, so choosing another for a show you already have changes the whole show.
+- **Whole seasons first:** a show is searched season by season, because one season pack is faster than many episodes. Turn on **Automation > Search missing episodes one by one** for the rest: every 15 minutes it searches the episodes that no season search brought, 10 at a time.
 - It is then searched for, added to your debrid service, and shown in Jellyfin. A film that is not out yet stays on the list until it is.
 - **Popups** in the top right corner show what Sonarr and Radarr are doing now: blue is searching, purple downloading, turquoise adding to the library, green done, grey waiting and red a problem. Click one, or press **Follow** on a title, to see every season: which sites are searched, how many releases are compared, which one was chosen, and what went wrong.
 - **Requests** lists all requests and where they are. You can approve, decline, try again or delete one. Deleting removes only the request, never files.
@@ -271,7 +272,7 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 - **Restore:** `docker compose down`, unpack the archive over the project folder (`tar --zstd -xf backups/NAME.tar.zst`), then `docker compose up -d`.
 - **Update the servers:** change the version numbers in `compose.yaml`, then run *Start everything*. Make a backup first, and read the server's release notes.
 - **Update Babylon:** `git pull`, then build again. Your own files are not touched: git ignores them.
-- **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
+- **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer babylon-episodes.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
 
 ## Use it from an AI assistant
 Babylon is also an MCP server, so Claude and other assistants can check on your station, request titles, and design channels and automations. **[docs/mcp.md](docs/mcp.md)** shows how to connect it, and what it can and cannot do.

@@ -1,0 +1,6 @@
+[Unit]
+Description=Babylon: search episodes that no season pack brought
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=@ROOT@/scripts/find-episodes.py
