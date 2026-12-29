@@ -139,9 +139,9 @@ function show(task) {
 }
 // "== 3/11 Jellyfin" says how far it is. Docker writes a line for every piece it downloads: those become one number.
 const UNITS = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 };
-function follows(r, line) {
-  const step = line.match(/^== (\d+)\/(\d+) (.+)/), piece = line.match(/^\s*([0-9a-f]{12}) (Downloading|Extracting|Waiting|Pulling fs layer|Verifying Checksum|Download complete|Pull complete|Already exists)\s*(?:([\d.]+)([kMG]?B))?/);
-  if (step) { r.part = [Number(step[1]), Number(step[2]), step[3]]; r.got = new Map(); if (current) showStatus(r); return false; }
+function follows(r, line) { // true for a line that is not shown
+  const step = line.match(/^== (\d+)\/(\d+) (.+)/), piece = line.match(/^\s*([0-9a-f]{12}) (Downloading|Extracting|Waiting|Pulling fs layer|Verifying Checksum|Download complete|Pull complete|Already exists)\s*(?:\[[^\]]*\]\s*)?(?:([\d.]+)([kMG]?B))?/);
+  if (step) { r.part = [Number(step[1]), Number(step[2]), step[3]]; r.got = new Map(); return false; }
   if (!piece) return false;
   if (piece[2] === 'Downloading' && piece[3]) (r.got ||= new Map()).set(piece[1], Number(piece[3]) * UNITS[piece[4]]);
   return true;
@@ -157,7 +157,7 @@ async function runTask(task, values, sure) { // true when it finished well
   const output = new Channel();
   output.onmessage = ({ kind, value }) => {
     if (kind === 'line') {
-      if (follows(r, value)) { if (current === task.id) showStatus(r); return; }
+      const hidden = follows(r, value); if (current === task.id) showStatus(r); if (hidden) return;
       r.lines.push(value); if (r.lines.length > 5000) r.lines.splice(0, 1000);
       if (current === task.id) { const p = $('#output pre'), end = p.scrollHeight - p.scrollTop - p.clientHeight < 30; p.append((p.textContent ? '\n' : '') + value); if (end) p.scrollTop = p.scrollHeight; }
     } else finish(value === 0 ? 'Finished' : value == null ? 'Stopped' : `Failed (exit code ${value})`);
@@ -203,7 +203,7 @@ async function loadTimers() {
       const toggle = el('button', { textContent: s.enabled ? 'Turn off' : 'Turn on', onclick: act(t.id, s.enabled ? 'disable' : 'enable') }), run = el('button', { textContent: 'Run now', disabled: s.running });
       run.onclick = async () => { if (await ask(`${t.about} Run it now?`)) act(t.id, 'run')(); };
       toggle.dataset.key = t.id + 'toggle'; run.dataset.key = t.id + 'run'; row.append(toggle, run);
-    } else row.append(el('button', { textContent: 'Install', onclick: () => runTask(catalog.tasks.find(x => x.id === 'timers'), {}) }));
+    } else row.append(el('button', { textContent: 'Install', onclick: () => runTask(task('timers'), {}) }));
     const [cls, text] = !s.installed ? ['', 'Not installed yet'] : s.running ? ['warn', 'Running'] : s.failed ? ['bad', 'The last run failed'] : s.enabled ? ['good', 'On'] : ['', 'Off'];
     return el('div', { className: 'card' }, el('h3', { textContent: t.name }), el('p', { textContent: t.about }), el('span', { className: 'dot ' + cls, textContent: text }),
       el('small', { className: 'muted', textContent: [s.next && `Next: ${s.next}`, s.last && s.last !== 'n/a' && `Last: ${s.last}`].filter(Boolean).join(' · ') }), row);
@@ -218,17 +218,17 @@ async function loadDebrids() {
 function debridRow(s) {
   const input = el('input', { type: 'password', name: 'key', autocomplete: 'off', required: true, placeholder: 'Paste your API key' }); input.setAttribute('aria-label', `${s.name} API key`);
   const problem = el('small', { className: 'why' }), send = el('button', { textContent: 'Connect' }), form = el('form', { className: 'row', hidden: s.connected }, input, send, el('small', { className: 'muted', textContent: `Find it at ${s.page}` }));
-  // Before the installation there is nothing to restart
-  const running = stepsDone || last.containers.some(c => c.service === 'decypharr'), restart = `Decypharr restarts for this, so anything playing from it stops for a moment.${watching ? ` ${watching === 1 ? 'Someone is' : watching + ' people are'} watching a channel now.` : ''}`;
+  // Asked when a button is pressed, not when this is drawn. Before the installation there is nothing to restart.
+  const running = () => stepsDone || last.containers.some(c => c.service === 'decypharr'), restart = () => `Decypharr restarts for this, so anything playing from it stops for a moment.${watching ? ` ${watching === 1 ? 'Someone is' : watching + ' people are'} watching a channel now.` : ''}`;
   form.onsubmit = async e => {
-    e.preventDefault(); if (running && !await ask(`Connect ${s.name}? ${restart}`)) return;
+    e.preventDefault(); if (running() && !await ask(`Connect ${s.name}? ${restart()}`)) return;
     send.disabled = true; send.textContent = 'Checking…'; problem.textContent = '';
     try { await invoke('connect_debrid', { id: s.id, key: input.value }); input.value = ''; input.blur(); await loadDebrids(); loadSteps(); } catch (x) { problem.textContent = x; }
     send.disabled = false; relabel(send, 'Connect');
   };
   const row = el('div', { className: 'row' });
   if (s.connected) row.append(el('button', { textContent: 'Change key', onclick: () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); } }), el('button', { textContent: 'Disconnect', onclick: async () => {
-    if (!await ask(`Disconnect ${s.name}? Films and shows that only it has stop playing until you connect it again. ${restart}`)) return;
+    if (!await ask(`Disconnect ${s.name}? Films and shows that only it has stop playing until you connect it again. ${restart()}`)) return;
     await attempt('debrid', () => invoke('disconnect_debrid', { id: s.id })); loadDebrids();
   } }));
   const until = s.account?.until && new Date(s.account.until), days = until && (until - Date.now()) / 86400000;
@@ -253,8 +253,8 @@ async function offerNvidia() {
   if (!n?.card || n.ready || n.missing.includes('driver')) return;
   localStorage.nvidiaOffered = 1; setUpNvidia();
 }
-async function loadSetup() {
-  loadDebrids(); loadSubtitles(); loadExtras();
+async function loadSetup() { await Promise.all([loadDebrids(), loadSubtitles(), loadExtras(), loadChecks()]); }
+async function loadChecks() {
   const s = await attempt('setup', () => invoke('setup_checks')); if (!s) return;
   $('#checks').replaceChildren(...s.checks.map(c => el('li', {}, el('span', { className: 'dot ' + (c.ok ? 'good' : 'bad'), textContent: c.ok ? `${c.name}: OK` : `${c.name}: ${c.help}` }))), ...nvidiaCheck(s.nvidia));
   const f = $('#settings'); if (f.contains(document.activeElement)) return;
@@ -274,13 +274,15 @@ $('#showlogins').onclick = async e => {
 };
 
 // ---- start
-function go(name) {
+const tabName = b => [...b.childNodes].find(n => n.nodeType === 3).data;
+function go(name) { // the promise ends when the page has its contents
   if (view === 'logs' && name !== 'logs') stopLogs();
-  view = name; $('#pagetitle').textContent = name === 'first' ? '' : [...document.querySelector(`nav [data-view=${name}]`).childNodes].find(n => n.nodeType === 3).data; $('main').scrollTop = 0;
+  view = name; $('#pagetitle').textContent = name === 'first' ? '' : tabName($(`nav [data-view=${name}]`)); $('main').scrollTop = 0;
   for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  sayAbout(name); if (!folder) return; // nothing can be asked yet
-  if (name === 'automation') { loadTimers(); loadAutomations(); } if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); loadHolidays(); } if (name === 'attention' && !attention) loadAttention(); showAttention(); if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
+  sayAbout(name); if (!folder) return Promise.resolve(); // nothing can be asked yet
+  const ready = name === 'automation' ? [loadTimers(), loadAutomations()] : name === 'setup' ? [loadSetup()] : name === 'channels' ? [loadChannels(), loadGuide(), loadHolidays()] : name === 'indexers' ? [openIndexers()] : [];
+  if (name === 'dashboard') refresh(); if (name === 'attention' && !attention) loadAttention(); showAttention(); if (name === 'logs') startLogs(); if (name === 'media') openMedia(); loadSteps(); return Promise.all(ready);
 }
 for (const b of document.querySelectorAll('nav [data-view]')) b.onclick = () => go(b.dataset.view);
 let timer;

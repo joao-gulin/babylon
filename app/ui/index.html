@@ -32,6 +32,7 @@
     <p><button id="skipsteps">Skip the guide and show everything</button></p>
   </section>
   <section id="dashboard">
+    <p id="touroffer" hidden>Everything is ready. <button class="primary">Show me around</button></p>
     <h2>What do you want to do?</h2>
     <div id="shortcuts" class="tiles"></div>
     <h2>This computer</h2>
@@ -144,7 +145,7 @@
   <ol><li><b>You ask</b><span>Search for a film or show and press Request.</span></li><li><b>Babylon gets it</b><span>It is searched for, downloaded by your debrid service, and appears in Jellyfin.</span></li><li><b>You watch</b><span>In Jellyfin when you like, or on TV channels that run all day.</span></li></ol>
   <p class="muted"><b>What you need:</b> an account at a debrid service, such as TorBox, and about 10 GB of free disk space. The setup takes six short steps. You can stop at any time and go on later.</p>
   <footer><button class="primary">Start</button></footer></dialog>
-<div id="tour" role="dialog" aria-label="Tour" hidden><small class="muted"></small><b></b><p></p><footer><button data-do="end">Close</button><button data-do="back">Back</button><button data-do="next" class="primary">Next</button></footer></div>
+<div id="tour" role="dialog" aria-label="Tour" aria-describedby="tourtext" hidden><small class="muted"></small><b></b><p id="tourtext"></p><footer><button data-do="end">Close</button><button data-do="back">Back</button><button data-do="next" class="primary">Next</button></footer></div>
 <dialog id="ask"><p></p><form method="dialog"><button value="">Cancel</button><button value="yes" class="primary">Continue</button></form></dialog>
 <dialog id="indexer"><form><h2></h2><p class="muted"></p><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="indexercancel">Cancel</button><button type="button" id="indexerforce" hidden>Save anyway</button><button class="primary">Test and save</button></footer></form></dialog>
 <dialog id="activity"><h2></h2><p class="now" role="status"></p><div class="parts"></div><h3>What happened</h3><ol class="log"></ol><p class="problem" role="alert"></p><footer><button value="close">Close</button></footer></dialog>
