@@ -53,7 +53,7 @@ class WhatIsOnAir(unittest.TestCase):
     def test_a_film_too_soon(self):
         m = self.measure(('a', 60), ('b', 60), ('a', 60), wanted=3)
         self.assertEqual((m['shortest_gap']['hours'], m['shortest_gap']['title']), (2, 'A'))
-        self.assertIn('1 films come back before 3 hours', m['problems'][0])
+        self.assertIn('1 titles come back before 3 hours', m['problems'][0])
         self.assertEqual(self.measure(('a', 60), ('b', 60), ('a', 60), wanted=2)['problems'], [])
 
     def test_what_was_shown_before_counts(self):
@@ -78,6 +78,53 @@ class WhatIsOnAir(unittest.TestCase):
 
     def test_films_on_two_channels(self):
         self.assertEqual(ch.checkup.shared({'One': {1: 'A', 2: 'B'}, 'Two': {2: 'B'}}), [{'title': 'B', 'channels': ['One', 'Two']}])
+
+
+class NoEpisodeTooSoon(unittest.TestCase):
+    M = ch.MINUTE
+
+    def one(self, name, length=20):
+        half = length * self.M // 2
+        return [{'type': 'content', 'id': name, 'duration': half, 'durationMs': half, 'startOffsetMs': 0}, {'type': 'flex', 'duration': 3 * self.M},
+                {'type': 'content', 'id': name, 'duration': half, 'durationMs': half, 'startOffsetMs': half}, {'type': 'filler', 'fillerType': 'post', 'duration': self.M}, {'type': 'flex', 'duration': (26 - length) * self.M}]
+
+    def run_it(self, names, shows, groups, gap, begin=0, last=()):
+        lineup = [x for n in names for x in self.one(n)]
+        shows = {s: {e: d * self.M for e, d in es.items()} for s, es in shows.items()}
+        new, done = ch.repeats.spread(lineup, 0, begin * self.M, shows, groups, gap * self.M, dict(last))
+        self.assertEqual([t for t, _ in ch.airings(new, 0)], [t for t, _ in ch.airings(lineup, 0)])
+        self.assertEqual(sum(x['duration'] for x in new), sum(x['duration'] for x in lineup))
+        return [e for _, e in ch.airings(new, 0)], done, new
+
+    def test_another_episode_of_the_show(self):
+        on, done, new = self.run_it('aab', {'S': {'a': 20, 'b': 20, 'c': 22}}, [['S']], 60)
+        self.assertEqual((on[0], len(set(on)), done['too_soon'], done['shows']), ('a', 3, 0, 0))
+        c = [x for x in new if x.get('id') == 'c']
+        self.assertEqual([(x['startOffsetMs'], x['duration']) for x in c], [(0, 11 * self.M), (11 * self.M, 11 * self.M)])
+
+    def test_what_is_fine_stays(self):
+        self.assertEqual(self.run_it('abcab', {'S': {'a': 20, 'b': 20, 'c': 20}}, [['S']], 90)[1], {'episodes': 0, 'shows': 0, 'too_soon': 0})
+
+    def test_another_show_of_the_group(self):
+        on, done, _ = self.run_it('aa', {'S': {'a': 20}, 'T': {'t': 20}, 'U': {'u': 20}}, [['S', 'U'], ['T']], 60)
+        self.assertEqual((on, done['shows']), (['a', 'u'], 1))
+
+    def test_as_well_as_it_can(self):
+        on, done, _ = self.run_it('aab', {'S': {'a': 20, 'b': 20}}, [['S']], 600)
+        self.assertEqual((on, done['too_soon']), (['a', 'b', 'a'], 1))
+
+    def test_not_what_is_on_now_and_it_knows_what_was(self):
+        shows = {'S': {'a': 20, 'b': 20}}
+        self.assertEqual(self.run_it('aa', shows, [['S']], 60, begin=30)[0], ['a', 'b'])
+        self.assertEqual(self.run_it('aa', shows, [['S']], 60, begin=60)[0], ['a', 'a'])
+        self.assertEqual(self.run_it('a', shows, [['S']], 60, last={'a': -self.M})[0], ['b'])
+
+    def test_a_length_that_does_not_fit(self):
+        self.assertIsNone(ch.repeats.refit(self.one('a'), 'long', 28 * self.M))
+        self.assertIsNone(ch.repeats.refit(self.one('a'), 'short', 5 * self.M))
+
+    def test_unknown_programmes_stay(self):
+        self.assertEqual(self.run_it('xx', {'S': {'a': 20}}, [['S']], 60)[0], ['x', 'x'])
 
 
 class OneChannelPerFilm(unittest.TestCase):

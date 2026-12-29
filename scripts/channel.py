@@ -13,6 +13,7 @@
   channel.py look NAME             name, number, logo, sound and encoding only; the schedule stays
   channel.py adopt NUMBER          write a settings file for a channel that is in Tunarr already; changes nothing there
   channel.py check [NAME] [--json]   repeats, wrong start times and other faults in what is on now, on one or all channels; changes nothing
+  channel.py spread NAME           apply "repeat_after_hours" to the schedule that is on, for a channel with shows; start times stay
   channel.py restore NAME          put an adopted channel back as it was before its first rebuild
   channel.py try                   what other settings of a film channel would do: {id, settings} on its input, JSON back
   channel.py scan                  let Tunarr read new shows and films from the library
@@ -23,7 +24,7 @@ import contextlib, datetime as dt, io, json, os, random, re, shutil, socket, sub
 import urllib.error, urllib.request, xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import checkup, programme, seasons
+import checkup, programme, repeats, seasons
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CHANNELS = os.environ.get('CHANNELS_DIR', ROOT + '/channels')
@@ -792,7 +793,7 @@ def build(c, keep=False):
         stop(f'{c["name"]} is not in Tunarr yet. Build it first.')
     profile, standard = encoding(c)
     print(c['name'])
-    before = (api('GET', f'/channels/{old["id"]}/programming')['lineup'], old['startTime']) if old and planned else None
+    before = (api('GET', f'/channels/{old["id"]}/programming')['lineup'], old['startTime']) if old else None
     if old:
         keep_original(c, old)
     clips = find_clips(c)
@@ -821,6 +822,8 @@ def build(c, keep=False):
             api('PUT', '/channels/' + ch['id'], ch)
         api('POST', f'/channels/{ch["id"]}/programming', {'type': 'random', 'programs': ids, 'schedule': slots_plan})
         arrange_breaks(ch['id'], clips, lists)
+        if c.get('repeat_after_hours') and c['order'] == 'shuffle':
+            keep_apart(c, ch, now, before)
     api('POST', '/xmltv/refresh')
     print(f'Channel {c["number"]} {c["name"]} is ready: {TUNARR}/web/channels/{ch["id"]}/watch')
 
@@ -834,8 +837,7 @@ def measured(ch, c=None):
         titles[i] = f'{show}: {x.get("title")}' if show else x.get('title') or i
         if x.get('state', 'ok') != 'ok':
             missing.add(i)
-    films = c and c['kind'] == 'movies' and c['order'] == 'shuffle'
-    m = checkup.measure(p['lineup'], titles, ch['startTime'], int(time.time() * 1000), int((c or DEFAULTS)['start_every_minutes'] * MINUTE), c['repeat_after_hours'] if films else 0, missing)
+    m = checkup.measure(p['lineup'], titles, ch['startTime'], int(time.time() * 1000), int((c or DEFAULTS)['start_every_minutes'] * MINUTE), (c or {}).get('repeat_after_hours') or 0 if c and c['order'] == 'shuffle' else 0, missing)
     return m, {x['id']: titles[x['id']] for x in p['lineup'] if x.get('id') in titles}
 
 
@@ -897,6 +899,32 @@ def show_check(rest):
         print(f'Look at this: {x["channel"]}: {x["problem"]}')
     if not r['problems']:
         print('No problems found.')
+
+
+def keep_apart(c, ch, begin, before=None):
+    """Give programmes that come back too soon another episode. before: the schedule that was on until now, when this is a new one."""
+    with contextlib.redirect_stdout(io.StringIO()):  # what it skips was said already
+        picked = pick_shows(c)
+    shows = {show['uuid']: {e['uuid']: e['duration'] for e in episodes} for _, _, found in picked for show, episodes in found}
+    ch = api('GET', '/channels/' + ch['id'])
+    lineup = api('GET', f'/channels/{ch["id"]}/programming')['lineup']
+    old, start = before or (lineup, ch['startTime'])
+    new, done = repeats.spread(lineup, ch['startTime'], begin, shows, [[s['uuid'] for s, _ in found] for _, _, found in picked],
+                               int(c['repeat_after_hours'] * 60 * MINUTE), last_shown(old, start, ch['startTime']))
+    if [t for t, _ in airings(new, 0)] != [t for t, _ in airings(lineup, 0)] or sum(x['duration'] for x in new) != sum(x['duration'] for x in lineup):
+        stop('The new order would move start times, so nothing changed. Please report this.')
+    print(f'  So that nothing comes back within {c["repeat_after_hours"]:g} hours: {done["episodes"]} other episodes, {done["shows"]} times another show'
+          + (f'. {done["too_soon"]} times nothing else fitted' if done['too_soon'] else ''))
+    if new != lineup:
+        api('POST', f'/channels/{ch["id"]}/programming', {'type': 'manual', 'append': False, 'lineup': new})
+
+
+def spread(c):
+    if c['kind'] != 'shows' or c['order'] != 'shuffle' or not c.get('repeat_after_hours'):
+        stop('This is for channels with shows, "order": "shuffle" and "repeat_after_hours". For films use continue.')
+    ch = find_channel(c) or stop(f'{c["name"]} is not in Tunarr yet. Build it first.')
+    keep_apart(c, ch, int(time.time() * 1000) + 60 * MINUTE)  # what is on now, and next, stays
+    api('POST', '/xmltv/refresh')
 
 
 def carry_on(c):
@@ -1342,7 +1370,7 @@ def main(args):
         return library('--json' in rest)
     if command == 'new' and 1 <= len(rest) <= 3:
         return new(*rest)
-    commands = {'preview': preview, 'build': with_checks(build), 'continue': with_checks(carry_on), 'clips': refresh_clips, 'cards': cards, 'tonight': tonight, 'remove': remove, 'look': look, 'restore': restore}
+    commands = {'preview': preview, 'build': with_checks(build), 'continue': with_checks(carry_on), 'spread': with_checks(spread), 'clips': refresh_clips, 'cards': cards, 'tonight': tonight, 'remove': remove, 'look': look, 'restore': restore}
     if command not in commands or len(rest) != 1:
         stop('Usage:\n' + __doc__.split('\n\n')[1])
     if rest == ['all'] and command == 'tonight':

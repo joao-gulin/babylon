@@ -68,6 +68,9 @@ A film needs one of `genres` (an empty list means all), none of `without_genres`
 ### A film comes back too soon
 `"repeat_after_hours": 72` puts the films in such an order that one comes back after 72 hours at the earliest. It also counts what was on before you pressed Build. With too few films Babylon gets as close as it can, and the output says how close. With 0, or without it, Babylon still tries to keep three hours.
 
+### An episode comes back too soon
+The same setting works for a channel with shows and `"order": "shuffle"`. Every programme keeps its time; one that would come back too soon gets another episode of the same show, or another show of the same group when that show has none left. So a show with few episodes is on a little less often. The breaks take up the difference in length. After changing the number, `scripts/channel.py spread NAME` applies it to the schedule that is on, from an hour ahead, without making a new one.
+
 ### Every film on one channel
 Channels with `rules` share the films between them, so no film is on two of them. A film goes to the channel that has it in `include`; otherwise to the first rule that fits, lowest `order` first. Example for three channels:
 

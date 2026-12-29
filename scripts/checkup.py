@@ -43,7 +43,7 @@ def measure(lineup, titles, start, now, every, wanted=0, missing=()):
         out['shortest_gap'] = {'hours': round(gap / HOUR, 1), 'title': title(i), 'at': when}
         early = {i for g, _, i in gaps if g < (wanted - .5) * HOUR}
         if early:
-            out['problems'].append(f'{len(early)} films come back before {wanted:g} hours. The first: {title(i)}, after {gap / HOUR:.0f}')
+            out['problems'].append(f'{len(early)} titles come back before {wanted:g} hours. The first: {title(i)}, after {gap / HOUR:.0f}')
     if len(off) > len(coming) / 10:
         seconds = collections.Counter(round(min((r for e in (every, QUARTER) for r in (t % e, t % e - e)), key=abs) / 1000) for t in off).most_common(1)[0][0]
         out['problems'].append(f'{len(off)} of {len(coming)} programmes do not start on a round time, mostly {abs(seconds)} seconds too {"late" if seconds > 0 else "early"}')

@@ -104,8 +104,8 @@ async function editChannel(id, old) {
     }));
     draw();
     const order = el('select', {}, el('option', { value: 'shuffle', textContent: 'Random episodes' }), el('option', { value: 'next', textContent: 'In order' })); order.value = s.order || 'shuffle';
-    parts.push(head('Shows'), names, holder, el('button', { type: 'button', textContent: 'Add group', onclick: () => { groups.push({ name: '', share: 50, shows: [] }); draw(); } }), field('Episode order', order));
-    get.content = () => ({ groups, order: order.value });
+    parts.push(head('Shows'), names, holder, el('button', { type: 'button', textContent: 'Add group', onclick: () => { groups.push({ name: '', share: 50, shows: [] }); draw(); } }), two(field('Episode order', order), number('repeat', 'Hours before a random episode comes back, 0 for any time', s.repeat_after_hours ?? 0, 0, 336)));
+    get.content = () => ({ groups, order: order.value, repeat_after_hours: get.repeat() });
   }
 
   const encoding = el('select', {}, el('option', { value: '', textContent: 'Default' }), ...[...new Set([...(library?.encodings || []), s.encoding].filter(Boolean))].map(n => el('option', { textContent: n, value: n }))); encoding.value = s.encoding || '';
