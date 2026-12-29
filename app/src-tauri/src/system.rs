@@ -6,12 +6,17 @@ use std::{
     io::{Read, Write},
     net::{TcpStream, ToSocketAddrs},
     path::Path,
-    process::Command,
+    process::{Command, Output},
     time::Duration,
 };
 
 /// Run a program to its end, with a time limit. Err holds what it printed.
 pub fn run(root: &Path, seconds: u32, args: &[&str]) -> Result<String, String> {
+    output(root, seconds, args).map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The same with the error output, for programs that write there when all is well
+pub fn output(root: &Path, seconds: u32, args: &[&str]) -> Result<Output, String> {
     let out = Command::new("timeout")
         .arg(seconds.to_string())
         .args(args)
@@ -19,9 +24,11 @@ pub fn run(root: &Path, seconds: u32, args: &[&str]) -> Result<String, String> {
         .output()
         .map_err(|e| format!("{}: {e}", args[0]))?;
     if out.status.success() {
-        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+        return Ok(out);
     }
     let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    // How "timeout" says that the time was up
+    if out.status.code() == Some(124) { return Err(format!("{} did not answer within {seconds} seconds. {err}", args[0]).trim_end().into()); }
     Err(if err.is_empty() { format!("{} failed ({})", args[0], out.status) } else { err })
 }
 
