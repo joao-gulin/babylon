@@ -11,6 +11,7 @@ def p(m,path,b=None):
     try: t=urllib.request.urlopen(r,timeout=60).read()
     except urllib.error.HTTPError as e: raise SystemExit(f'{m} {path}: {e.code} {e.read()[:500]}')
     return json.loads(t) if t else None
+import prowlarr_apps; prowlarr_apps.repair(p,'Sonarr','http://sonarr:8989',key('sonarr'))
 if not any(a['implementation']=='Sonarr' for a in p('GET','/applications')):
     a=next(x for x in p('GET','/applications/schema') if x['implementation']=='Sonarr')
     v={'prowlarrUrl':'http://prowlarr:9696','baseUrl':'http://sonarr:8989','apiKey':key('sonarr')}

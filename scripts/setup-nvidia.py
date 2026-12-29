@@ -3,10 +3,12 @@
 Usage: setup-nvidia.py on      set up what is missing. Asks for your password when the toolkit must be installed
        setup-nvidia.py status  what was found, as JSON; changes nothing
 Without an NVIDIA card it does nothing. It never installs the driver, and does not change which profile a channel uses."""
-import glob, json, os, re, subprocess, sys, time, urllib.error, urllib.request
-ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+import glob, json, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import override
+ROOT = override.ROOT
 TUNARR = os.environ.get('TUNARR_URL', 'http://localhost:8000') + '/api'; PROFILE = 'TV 1080p NVIDIA'
-OVERRIDE, EXAMPLE = ROOT + '/compose.override.yaml', ROOT + '/compose.nvidia.example.yaml'
+OVERRIDE = override.FILE
 
 def read(p):
     try: return open(p).read().strip()
@@ -18,6 +20,7 @@ def graphics(base='/sys/bus/pci/devices'):
 
 def lent(text):
     """Does this compose file lend the card to Tunarr?"""
+    if text.startswith(override.MARK): return 'nvidia.com/gpu=all' in json.loads(text.split('\n', 1)[1]).get('services', {}).get('tunarr', {}).get('devices', [])
     part = re.search(r'(?ms)^  tunarr:\s*$(.*?)(?=^ {0,2}\S|\Z)', text)
     return bool(part and re.search(r'(?m)^[^#\n]*(nvidia\.com/gpu|driver:\s*nvidia)', part[1]))
 
@@ -56,13 +59,15 @@ def on():
     if 'driver' in s['missing']: sys.exit("NVIDIA's driver is not running. Install it with your system's own tools, restart the computer, then try again")
     if 'toolkit' in s['missing'] or not docker_ready():
         script = ROOT + '/scripts/setup-nvidia-root.sh'
+        if os.getuid() and not shutil.which('pkexec'): sys.exit(f'Run this first, then try again: sudo bash {script}')
         if subprocess.run(['bash', script] if os.getuid() == 0 else ['pkexec', script]).returncode: sys.exit('The toolkit was not installed, so nothing else was changed')
     if 'container' in s['missing']:
-        if os.path.exists(OVERRIDE): sys.exit('You have your own compose.override.yaml, which is left alone. Add the lines of compose.nvidia.example.yaml to it, then press Start everything')
-        with open(OVERRIDE, 'x') as f: f.write(open(EXAMPLE).read())
+        settings = override.load(); before = json.dumps(settings)
+        if settings is None: sys.exit('You have your own compose.override.yaml, which is left alone. Add the lines of compose.nvidia.example.yaml to it, then press Start everything')
+        settings.setdefault('services', {}).setdefault('tunarr', {}).setdefault('devices', []).append('nvidia.com/gpu=all'); override.save(settings)
         print('Lending the card to Tunarr, which restarts it...', flush=True)
         if subprocess.run(['docker', 'compose', 'up', '-d', 'tunarr'], cwd=ROOT).returncode:
-            os.remove(OVERRIDE); subprocess.run(['docker', 'compose', 'up', '-d', 'tunarr'], cwd=ROOT); sys.exit('Tunarr did not start with the card, so that was undone')
+            override.save(json.loads(before)); subprocess.run(['docker', 'compose', 'up', '-d', 'tunarr'], cwd=ROOT); sys.exit('Tunarr did not start with the card, so that was undone')
     for _ in range(45):
         try: tunarr('GET', '/version', wait=3); break
         except (OSError, ValueError): time.sleep(2)

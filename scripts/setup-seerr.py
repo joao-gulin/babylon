@@ -12,8 +12,11 @@ def s(m,p,b=None):
 new=not s('GET','/settings/public')['initialized']
 b={'username':lg['jellyfin_user'],'password':lg['jellyfin_password']}
 if s('GET','/settings/public')['mediaServerType']==4: b.update(hostname='jellyfin',port=8096,useSsl=False,urlBase='',serverType=2,email=lg['jellyfin_user'])
-u=s('POST','/auth/jellyfin',b); print('signed in as',u.get('displayName'),'admin:',u.get('permissions')==2)
-for l in s('POST','/settings/jellyfin/library/sync'): s('PUT','/settings/jellyfin/library/'+l['id'],{'enabled':True})
+u=s('POST','/auth/jellyfin',b)
+if not u.get('permissions',0)&2: raise SystemExit('This Jellyfin user is not an administrator in Seerr')
+print('signed in as',u.get('displayName'),'admin:',True)
+for l in s('POST','/settings/jellyfin/library/sync'):
+    if new or l['name'] in ('Shows','Movies'): s('PUT','/settings/jellyfin/library/'+l['id'],{'enabled':True})
 if new: s('POST','/settings/initialize')
 s('POST','/settings/jellyfin/sync',{'start':True}); time.sleep(8)
 print('libraries',[(l['name'],l['enabled']) for l in s('GET','/settings/jellyfin/library')])

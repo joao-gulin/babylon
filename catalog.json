@@ -203,12 +203,12 @@
    "id": "root",
    "group": "Setup",
    "name": "System setup",
-   "about": "Makes /srv/media, starts Docker and opens the firewall for your home network. Asks for your password.",
+   "about": "Installs Docker if it is missing, makes /srv/media and opens the firewall for your home network. Asks for your password.",
    "command": [
     "pkexec",
     "{root}/scripts/setup-root.sh"
    ],
-   "confirm": "This changes system settings, and gives your account Docker access, which equals administrator access. Continue?"
+   "confirm": "This installs Docker if it is missing, changes system settings, and gives your account Docker access, which equals administrator access. Continue?"
   },
   {
    "id": "setup",
@@ -219,6 +219,17 @@
     "scripts/setup-all.sh"
    ],
    "confirm": "This is for a new installation. On a working one, use the separate scripts instead. Continue?"
+  },
+  {
+   "id": "undo-transfer",
+   "group": "Setup",
+   "name": "Undo the transfer",
+   "about": "For containers you brought into Babylon: starts the old ones again. The copies are kept in backups/.",
+   "command": [
+    "scripts/import-containers.py",
+    "undo"
+   ],
+   "confirm": "Go back to your old containers? Babylon's copies stop, and what changed in them since the transfer stays only in the backups folder."
   },
   {
    "id": "nvidia",

@@ -48,6 +48,52 @@ class Nvidia(unittest.TestCase):
                     with open(f'{t}/{name}/{f}', 'w') as o: o.write(v + '\n')
             self.assertEqual(nvidia.graphics(t), {'0x10de', '0x8086'})
     def test_reads_compose_files(self):
-        with open(nvidia.EXAMPLE) as f: self.assertTrue(nvidia.lent(f.read()))
+        with open(nvidia.ROOT + '/compose.nvidia.example.yaml') as f: self.assertTrue(nvidia.lent(f.read()))
         self.assertTrue(nvidia.lent('services:\n  tunarr:\n    deploy:\n      resources:\n        reservations:\n          devices:\n            - driver: nvidia\n'))
         for no in ('', 'services:\n  tunarr:\n    # devices: ["nvidia.com/gpu=all"]\n', 'services:\n  tunarr:\n    image: x\n  jellyfin:\n    devices: ["nvidia.com/gpu=all"]\n'): self.assertFalse(nvidia.lent(no))
+
+moving, prepare = load('import-containers'), load('prepare')
+class Transfer(unittest.TestCase):
+    def container(self, image='lscr.io/linuxserver/sonarr:latest', version='4.0.1.9-ls1', mounts=(), **host):
+        return {'Name': '/mine', 'Config': {'Image': image, 'Labels': {'org.opencontainers.image.version': version}, 'Env': []}, 'State': {'Running': True}, 'HostConfig': {'NetworkMode': 'x_default', **host},
+                'NetworkSettings': {'Networks': {'x_default': {}, 'bridge': {}}}, 'Mounts': [{'Type': 'bind', 'Source': s, 'Destination': d, 'RW': True} for s, d in mounts]}
+    def test_images_are_recognised(self):
+        for image, service in (('lscr.io/linuxserver/sonarr:4', 'sonarr'), ('jellyfin/jellyfin', 'jellyfin'), ('localhost:5000/hotio/radarr@sha256:abc', 'radarr'), ('fallenbagel/jellyseerr:latest', 'seerr'), ('x/sonarr-exporter', None), ('postgres', None)):
+            self.assertEqual(moving.service_of(image), service)
+    def test_what_stands_in_the_way(self):
+        moving.has_data = lambda s: False; ours = {'sonarr': 'x/sonarr:4.0.20', 'jellyfin': 'jellyfin/jellyfin:12.4', 'seerr': 'x/seerr:v3.5.2'}
+        look = lambda *a, **k: moving.look(self.container(*a, **k), ours)
+        self.assertIsNone(look()['problem']); self.assertIsNone(look(version='4.0.20.77')['problem']); self.assertIn('newer', look(version='4.1.0')['problem']); self.assertIn('too old', look(version='3.0.10')['problem'])
+        self.assertIn('too old', look('jellyfin/jellyfin', '10.8.13')['problem']); self.assertIsNone(look('jellyfin/jellyfin', '10.11.5')['problem']); self.assertTrue(look('jellyfin/jellyfin', '10.11.5')['notes'])
+        self.assertIn('VPN', look(NetworkMode='container:abc')['notes'][0]); self.assertIn('/srv/media', look(mounts=[('/tank/tv', '/srv/media/shows')])['problem'])
+        moving.has_data = lambda s: True; self.assertIn('already', look()['problem'])
+    def test_folders_and_networks_come_and_go(self):
+        c = self.container('jellyfin/jellyfin', '12.1', [('/tank/tv', '/tv'), ('/etc/x', '/config')]); d = {'services': {'tunarr': {'devices': ['nvidia.com/gpu=all']}}}
+        moving.additions(d, c, 'jellyfin', {'A': 'b'}, {'x_default'}); s = d['services']
+        self.assertEqual([v['target'] for v in s['jellyfin']['volumes']], ['/tv']); self.assertTrue(s['tunarr']['volumes'][0]['read_only']); self.assertFalse(s['jellyfin']['volumes'][0]['read_only'])
+        self.assertEqual(s['jellyfin']['networks'], {'default': {}, 'x_default': {}}); self.assertEqual(d['networks'], {'x_default': {'external': True}})
+        self.assertEqual(moving.remove(d, ['jellyfin']), {'services': {'tunarr': {'devices': ['nvidia.com/gpu=all']}}, 'volumes': {}, 'networks': {}})
+    def test_settings_fit_the_new_containers(self):
+        with tempfile.TemporaryDirectory() as t:
+            def write(p, x):
+                os.makedirs(os.path.dirname(f'{t}/{p}'), exist_ok=True)
+                with open(f'{t}/{p}', 'w') as f: f.write(x)
+            write('sonarr.db', ''); write('config.xml', '<Config><Port>1234</Port><UrlBase>/tv</UrlBase><ApiKey>k</ApiKey></Config>'); moving.adapt('sonarr', t, [4], [])
+            with open(t + '/config.xml') as f: self.assertEqual(f.read(), '<Config><Port>8989</Port><UrlBase></UrlBase><ApiKey>k</ApiKey></Config>')
+            write('config.xml', '<Config><PostgresHost>db</PostgresHost></Config>')
+            with self.assertRaises(ValueError): moving.adapt('sonarr', t, [4], [])
+            write('settings.json', '{"main":{"mediaServerType":2},"jellyfin":{"ip":"old"},"sonarr":[{"apiKey":"k","hostname":"a"},{"apiKey":"z","hostname":"b"}]}'); moving.adapt('seerr', t, [2], ['jellyfin'], lambda s: 'k')
+            with open(t + '/settings.json') as f: x = f.read()
+            self.assertIn('"hostname": "sonarr"', x); self.assertIn('"hostname": "b"', x)
+            write('settings.json', '{"main":{"mediaServerType":1}}')
+            with self.assertRaises(ValueError): moving.adapt('seerr', t, [1], ['jellyfin'])
+    def test_own_compose_file_is_left_alone(self):
+        o = moving.override
+        with tempfile.TemporaryDirectory() as t:
+            f = t + '/o.yaml'; self.assertEqual(o.load(f), {}); o.save(o.NVIDIA, f); self.assertEqual(o.load(f), o.NVIDIA)
+            with open(f) as x: self.assertTrue(nvidia.lent(x.read()))
+            with open(f, 'w') as x: x.write('services:\n  tunarr:\n    image: mine\n')
+            self.assertIsNone(o.load(f))
+    def test_env_is_filled_not_replaced(self):
+        text, device = prepare.fill('TZ=Asia/Tokyo\nPUID=\nTORBOX_API_KEY=k\nRENDER_DEVICE=/gone\n', ['/dev/null'])
+        self.assertEqual(device, '/dev/null'); self.assertIn('TZ=Asia/Tokyo', text); self.assertIn('TORBOX_API_KEY=k', text); self.assertIn(f'PUID={os.getuid()}', text); self.assertEqual(text.count('RENDER_DEVICE='), 1)

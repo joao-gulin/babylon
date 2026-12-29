@@ -12,17 +12,22 @@ def call(base,m,p,b=None,h={}):
     return json.loads(t) if t else None
 so=lambda m,p,b=None: call('http://localhost:8989/api/v3',m,p,b,{'X-Api-Key':key})
 se=lambda m,p,b=None: call('http://localhost:5055/api/v1',m,p,b)
-if 'sonarr_password' not in lg:
+h=so('GET','/config/host')
+# A Sonarr that was transferred keeps its own login
+own='sonarr_password' not in lg and h['authenticationMethod']!='none' and h.get('username')
+if own: print('Sonarr keeps its own login, user',h['username'])
+elif 'sonarr_password' not in lg:
     lg.update(sonarr_user=__import__('getpass').getuser(),sonarr_password=secrets.token_urlsafe(12)); json.dump(lg,open(C+'/logins.json','w'),indent=1)
-h=so('GET','/config/host'); h.update(authenticationMethod='forms',authenticationRequired='enabled',username=lg['sonarr_user'],password=lg['sonarr_password'],passwordConfirmation=lg['sonarr_password'],analyticsEnabled=False)
-so('PUT','/config/host',h)
+if not own: h.update(authenticationMethod='forms',authenticationRequired='enabled',username=lg['sonarr_user'],password=lg['sonarr_password'],passwordConfirmation=lg['sonarr_password'],analyticsEnabled=False)
+if not own: so('PUT','/config/host',h)
 R='/srv/media/shows'
 if not any(r['path'].rstrip('/')==R for r in so('GET','/rootfolder')): so('POST','/rootfolder',{'path':R})
-q=next(p for p in so('GET','/qualityprofile') if p['name']=='HD-1080p')
+qs=so('GET','/qualityprofile'); q=next((p for p in qs if p['name']=='HD-1080p'),qs[0])
 se('POST','/auth/jellyfin',{'username':lg['jellyfin_user'],'password':lg['jellyfin_password']})
-if not se('GET','/settings/sonarr'):
+known=se('GET','/settings/sonarr')
+if not any(s['apiKey']==key for s in known):
     x={'name':'Sonarr','hostname':'sonarr','port':8989,'apiKey':key,'useSsl':False,'baseUrl':'','activeProfileId':q['id'],'activeProfileName':q['name'],'activeDirectory':R,
-       'activeAnimeProfileId':q['id'],'activeAnimeProfileName':q['name'],'activeAnimeDirectory':R,'is4k':False,'enableSeasonFolders':True,'isDefault':True,'syncEnabled':True,'preventSearch':False}
+       'activeAnimeProfileId':q['id'],'activeAnimeProfileName':q['name'],'activeAnimeDirectory':R,'is4k':False,'enableSeasonFolders':True,'isDefault':not any(s['isDefault'] and not s['is4k'] for s in known),'syncEnabled':True,'preventSearch':False}
     t=se('POST','/settings/sonarr/test',{k:x[k] for k in('hostname','port','apiKey','useSsl','baseUrl')}); print('Seerr reaches Sonarr:',bool(t.get('profiles')))
     se('POST','/settings/sonarr',x)
 print('Sonarr',so('GET','/system/status')['version'],'| folder',[(r['path'],r['accessible']) for r in so('GET','/rootfolder')],'| login',so('GET','/config/host')['authenticationMethod'])

@@ -53,9 +53,13 @@ def base():
         try: urllib.request.urlopen(URL+'/ping',timeout=5); break
         except OSError: time.sleep(2)
     else: raise SystemExit('Radarr is not answering on port 7878')
-    if 'radarr_password' not in lg: lg.update(radarr_user=__import__('getpass').getuser(),radarr_password=secrets.token_urlsafe(12)); private(C+'/logins.json',json.dumps(lg,indent=1))
-    h=ra('GET','/config/host'); h.update(authenticationMethod='forms',authenticationRequired='enabled',username=lg['radarr_user'],password=lg['radarr_password'],passwordConfirmation=lg['radarr_password'],analyticsEnabled=False)
-    ra('PUT','/config/host',h)
+    h=ra('GET','/config/host')
+    # A Radarr that was transferred keeps its own login
+    own='radarr_password' not in lg and h['authenticationMethod']!='none' and h.get('username')
+    if own: print('Radarr keeps its own login, user',h['username'])
+    elif 'radarr_password' not in lg: lg.update(radarr_user=__import__('getpass').getuser(),radarr_password=secrets.token_urlsafe(12)); private(C+'/logins.json',json.dumps(lg,indent=1))
+    if not own: h.update(authenticationMethod='forms',authenticationRequired='enabled',username=lg['radarr_user'],password=lg['radarr_password'],passwordConfirmation=lg['radarr_password'],analyticsEnabled=False)
+    if not own: ra('PUT','/config/host',h)
     if not any(r['path'].rstrip('/')==R for r in ra('GET','/rootfolder')): ra('POST','/rootfolder',{'path':R})
     return lg
 def client(lg):
@@ -73,22 +77,27 @@ def link():
     if not any(c['name']=='Decypharr' for c in ra('GET','/downloadclient')): add('downloadclient',client(lg))
     # Jellyfin: a Movies library with the same light settings as Shows
     j=lambda m,p,b=None: call(m,'http://localhost:8096'+p,b,{'Authorization':f'MediaBrowser Token="{lg["jellyfin_api_key"]}"'})
-    if not any(v['Name']=='Movies' for v in j('GET','/Library/VirtualFolders')):
+    libs=j('GET','/Library/VirtualFolders')
+    if any(R in v['Locations'] for v in libs): pass
+    elif any(v['Name']=='Movies' for v in libs): j('POST','/Library/VirtualFolders/Paths?refreshLibrary=true',{'Name':'Movies','PathInfo':{'Path':R}}); print('Folder added to your Movies library')
+    else:
         j('POST','/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true',{'LibraryOptions':{'Enabled':True,'EnableRealtimeMonitor':False,'EnableChapterImageExtraction':False,'ExtractChapterImagesDuringLibraryScan':False,
             'EnableTrickplayImageExtraction':False,'ExtractTrickplayImagesDuringLibraryScan':False,'EnableInternetProviders':True,'PreferredMetadataLanguage':'en','MetadataCountryCode':'US','PathInfos':[{'Path':R}]}}); print('Jellyfin Movies library added')
     if not any(n['implementation']=='MediaBrowser' for n in ra('GET','/notification')): add('notification',notifier(lg))
     # Prowlarr: sends its indexers to Radarr
     pr=lambda m,p,b=None: call(m,'http://localhost:9696/api/v1'+p,b,{'X-Api-Key':apikey('prowlarr')})
+    import importlib; importlib.import_module('prowlarr_apps').repair(pr,'Radarr','http://radarr:7878',apikey('radarr'))
     if not any(a['implementation']=='Radarr' for a in pr('GET','/applications')):
         a=fill(next(x for x in pr('GET','/applications/schema') if x['implementation']=='Radarr'),{'prowlarrUrl':'http://prowlarr:9696','baseUrl':'http://radarr:7878','apiKey':apikey('radarr')},'Radarr')
         a['syncLevel']='fullSync'; pr('POST','/applications/test',a); print('Prowlarr connection test passed'); pr('POST','/applications',a)
     # Seerr: movie requests go to Radarr
     se=lambda m,p,b=None: call(m,'http://localhost:5055/api/v1'+p,b)
     se('POST','/auth/jellyfin',{'username':lg['jellyfin_user'],'password':lg['jellyfin_password']})
-    if not se('GET','/settings/radarr'):
-        q=next(p for p in ra('GET','/qualityprofile') if p['name']=='HD-1080p')
+    known=se('GET','/settings/radarr')
+    if not any(s['apiKey']==apikey('radarr') for s in known):
+        qs=ra('GET','/qualityprofile'); q=next((p for p in qs if p['name']=='HD-1080p'),qs[0])
         x={'name':'Radarr','hostname':'radarr','port':7878,'apiKey':apikey('radarr'),'useSsl':False,'baseUrl':'','activeProfileId':q['id'],'activeProfileName':q['name'],'activeDirectory':R,
-           'is4k':False,'minimumAvailability':'released','isDefault':True,'syncEnabled':True,'preventSearch':False}
+           'is4k':False,'minimumAvailability':'released','isDefault':not any(s['isDefault'] and not s['is4k'] for s in known),'syncEnabled':True,'preventSearch':False}
         t=se('POST','/settings/radarr/test',{k:x[k] for k in('hostname','port','apiKey','useSsl','baseUrl')}); print('Seerr reaches Radarr:',bool(t.get('profiles')))
         se('POST','/settings/radarr',x)
     for l in se('POST','/settings/jellyfin/library/sync'):

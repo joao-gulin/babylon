@@ -28,7 +28,7 @@ def config():
         'debrids':debrids,
         'arrs':[{'name':'sonarr','host':'http://sonarr:8989','token':key,'download_uncached':True}],
         'download_folder':M+'/downloads','categories':['sonarr'],'default_download_action':'symlink',
-        'mount':{'type':'dfs','mount_path':M+'/decypharr','dfs':{'cache_dir':'/cache/dfs','disk_cache_size':'40GB','cache_expiry':'72h','uid':1000,'gid':1000,'umask':'022'}}})
+        'mount':{'type':'dfs','mount_path':M+'/decypharr','dfs':{'cache_dir':'/cache/dfs','disk_cache_size':'40GB','cache_expiry':'72h','uid':os.getuid(),'gid':os.getgid(),'umask':'022'}}})
     print('config written')
 def link():
     if not any(c['name']=='Decypharr' for c in so('GET','/downloadclient')):

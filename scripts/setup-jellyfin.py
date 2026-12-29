@@ -9,9 +9,10 @@ def api(m,p,b=None,**q):
         headers={'Authorization':AUTH+(f', Token="{tok}"' if tok else ''),'Content-Type':'application/json'})
     t=urllib.request.urlopen(r,timeout=40).read(); return json.loads(t) if t else None
 if os.path.exists(L): login=json.load(open(L))
-else:
-    login={'jellyfin_user':__import__('getpass').getuser(),'jellyfin_password':secrets.token_urlsafe(12)}
-    with os.fdopen(os.open(L,os.O_CREAT|os.O_WRONLY,0o600),'w') as f: json.dump(login,f,indent=1)
+else: login={}
+if 'jellyfin_password' not in login:
+    login.update({'jellyfin_user':__import__('getpass').getuser(),'jellyfin_password':secrets.token_urlsafe(12)})
+    with os.fdopen(os.open(L,os.O_CREAT|os.O_WRONLY|os.O_TRUNC,0o600),'w') as f: json.dump(login,f,indent=1)
 if not api('GET','/System/Info/Public')['StartupWizardCompleted']:
     api('POST','/Startup/Configuration',{'ServerName':'Home TV','UICulture':'en-US','MetadataCountryCode':'US','PreferredMetadataLanguage':'en'})
     api('GET','/Startup/User')
@@ -25,7 +26,11 @@ json.dump(login,open(L,'w'),indent=1)
 e=api('GET','/System/Configuration/encoding')
 e.update(HardwareAccelerationType='vaapi',VaapiDevice=(lambda d:next((l.split('=',1)[1].strip() for l in open(ROOT+'/.env') if l.startswith('RENDER_DEVICE=')),d))('/dev/dri/renderD129'),EnableHardwareEncoding=True,EnableTonemapping=True,HardwareDecodingCodecs=['h264','hevc','mpeg2video','vc1','vp9'],EnableDecodingColorDepth10Hevc=True)
 api('POST','/System/Configuration/encoding',e)
-if not any(v['Name']=='Shows' for v in api('GET','/Library/VirtualFolders')):
+libs=api('GET','/Library/VirtualFolders')
+if any('/srv/media/shows' in v['Locations'] for v in libs): pass
+elif any(v['Name']=='Shows' for v in libs):   # a library of your own with this name: add the folder to it
+    api('POST','/Library/VirtualFolders/Paths',{'Name':'Shows','PathInfo':{'Path':'/srv/media/shows'}},refreshLibrary='true')
+else:
     api('POST','/Library/VirtualFolders',{'LibraryOptions':{'Enabled':True,'EnableRealtimeMonitor':False,'EnableChapterImageExtraction':False,'ExtractChapterImagesDuringLibraryScan':False,
         'EnableTrickplayImageExtraction':False,'ExtractTrickplayImagesDuringLibraryScan':False,'EnableInternetProviders':True,'PreferredMetadataLanguage':'en','MetadataCountryCode':'US',
         'PathInfos':[{'Path':'/srv/media/shows'}]}},name='Shows',collectionType='tvshows',refreshLibrary='true')
