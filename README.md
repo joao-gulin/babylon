@@ -40,7 +40,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 | **Indexers** | The sites Prowlarr searches: add one from its catalogue of over 600, test, change, turn off or delete |
 | **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |
 | **Tasks** | Run the included scripts with a button and read their output: backup, health check, adding shows, preparing commercials |
-| **Automation** | Turn the nightly and weekly jobs on or off, and see when they last ran |
+| **Automation** | Make your own: when a film arrives, at a time, or when a server stops answering, run the steps you choose ([docs/automations.md](docs/automations.md)). Also turn the included nightly and weekly jobs on or off |
 | **Setup** | Check what is missing, enter your settings, configure the servers, look up the passwords |
 | **Pages** | Open Jellyfin, Tunarr, Seerr, Sonarr, Radarr, Prowlarr and Decypharr, each in its own app window |
 
@@ -271,7 +271,7 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 - **Restore:** `docker compose down`, unpack the archive over the project folder (`tar --zstd -xf backups/NAME.tar.zst`), then `docker compose up -d`.
 - **Update the servers:** change the version numbers in `compose.yaml`, then run *Start everything*. Make a backup first, and read the server's release notes.
 - **Update Babylon:** `git pull`, then build again. Your own files are not touched: git ignores them.
-- **Uninstall:** `docker compose down`, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
+- **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
 
 ## Settings
 **`.env`** (written by Setup, private):
@@ -290,6 +290,7 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 | `channels/NAME.json` | Your channels |
 | `catalog.local.json` | Your own buttons and pages in the app |
 | `compose.override.yaml` | Your own changes to the containers |
+| `config/automations.json` | Your automations. The app writes it |
 | `config/movies.json` | Films to link by hand: `{"Title (Year)": "path inside /srv/media/decypharr/__all__"}` |
 
 **A button for your own script.** Make `catalog.local.json`; no rebuild is needed, only a restart of the app:

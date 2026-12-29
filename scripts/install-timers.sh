@@ -7,3 +7,4 @@ for f in "$root"/systemd/*; do
   if cmp -s "$t.part" "$t"; then rm "$t.part"; echo "unchanged $(basename "$t")"; else mv "$t.part" "$t"; echo "installed $(basename "$t")"; fi
 done
 systemctl --user daemon-reload
+"$root/scripts/automation.py" sync   # your own automations, for example after moving this folder

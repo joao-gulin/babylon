@@ -497,7 +497,7 @@ fn extras(app: State<App>) -> Answer<extras::Extras> {
     Ok(extras::read(&app.root()?))
 }
 
-/// what and action: vpn save/on/off/check, usenet on/off, nas add/remove
+/// what and action: vpn save/on/off/check, usenet on/off, nas add/remove, automations list/save/switch/delete
 #[tauri::command(async)]
 fn extra_action(app: State<App>, what: String, action: String, values: serde_json::Value) -> Answer<String> {
     extras::run(&app.root()?, &what, &action, &values)

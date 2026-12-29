@@ -81,7 +81,9 @@
     <div id="terminals"></div>
   </section>
   <section id="tasks" hidden><div id="tasklist"></div></section>
-  <section id="automation" hidden><h2>Automation</h2><p class="muted">Timers run by systemd, also when this app is closed.</p><div id="timers" class="cards"></div></section>
+  <section id="automation" hidden><div class="guidehead"><h2>Your automations</h2><button id="newautomation" class="primary">New automation</button></div>
+    <p class="muted">When something happens, run some steps. They also run when this app is closed, as long as you are signed in to this computer.</p><div id="automations" class="cards"></div>
+    <h2>Included</h2><p class="muted">Jobs that come with Babylon.</p><div id="timers" class="cards"></div></section>
   <section id="setup" hidden>
     <h2>Project folder</h2>
     <form id="folder" class="row"><input name="dir" aria-label="Project folder" placeholder="/home/you/babylon" required><button>Use this folder</button></form>
@@ -107,6 +109,7 @@
 <dialog id="output"><header><h2></h2><span class="muted"></span></header><pre tabindex="0"></pre><footer><button class="danger" id="stop">Stop</button><button id="close">Close</button></footer></dialog>
 <dialog id="title"><div class="titlebox"></div><div id="titleextra"></div><p class="problem" role="alert"></p><footer><button id="titleclose">Close</button><button id="titlerequest" class="primary">Request</button></footer></dialog>
 <dialog id="editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="editcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
+<dialog id="automation-editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="automationcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
 <dialog id="ask"><p></p><form method="dialog"><button value="">Cancel</button><button value="yes" class="primary">Continue</button></form></dialog>
 <dialog id="indexer"><form><h2></h2><p class="muted"></p><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="indexercancel">Cancel</button><button type="button" id="indexerforce" hidden>Save anyway</button><button class="primary">Test and save</button></footer></form></dialog>
 <dialog id="activity"><h2></h2><p class="now" role="status"></p><div class="parts"></div><h3>What happened</h3><ol class="log"></ol><p class="problem" role="alert"></p><footer><button value="close">Close</button></footer></dialog>
@@ -121,6 +124,7 @@
 <script src="media.js"></script>
 <script src="activity.js"></script>
 <script src="extras.js"></script>
+<script src="automations.js"></script>
 <script src="first.js"></script>
 <script src="start.js"></script>
 </body></html>

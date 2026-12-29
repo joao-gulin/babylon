@@ -140,7 +140,7 @@ async function runTask(task, values, sure) { // true when it finished well
       if (current === task.id) { const p = $('#output pre'), end = p.scrollHeight - p.scrollTop - p.clientHeight < 30; p.append((p.textContent ? '\n' : '') + value); if (end) p.scrollTop = p.scrollHeight; }
     } else finish(value === 0 ? 'Finished' : value == null ? 'Stopped' : `Failed (exit code ${value})`);
   };
-  const finish = text => { r.running = false; r.status = text; if (current === task.id) showStatus(r); drawTasks(); if (view === 'setup') loadSetup(); if (view === 'channels') loadChannels(); loadSteps(); };
+  const finish = text => { r.running = false; r.status = text; if (current === task.id) showStatus(r); drawTasks(); if (view === 'setup') loadSetup(); if (view === 'channels') loadChannels(); if (view === 'automation') loadAutomations(); loadSteps(); };
   try { await invoke('run_task', { id: task.id, values, output }); } catch (e) { r.lines.push(String(e)); finish('Failed'); if (current === task.id) $('#output pre').append('\n' + e); }
   return r.status === 'Finished';
 }
@@ -255,7 +255,7 @@ function go(name) {
   view = name;
   for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  if (name === 'automation') loadTimers(); if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); } if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
+  if (name === 'automation') { loadTimers(); loadAutomations(); } if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); } if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
 }
 for (const b of document.querySelectorAll('nav [data-view]')) b.onclick = () => go(b.dataset.view);
 let timer;
@@ -267,5 +267,5 @@ async function start() {
   catalog = c;
   $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; return b; }));
   drawTasks(); drawContainers(); drawLogPicker(); await loadSteps(true); go(view); offerNvidia();
-  clearInterval(timer); timer = setInterval(() => { refresh(); loadSteps(); if (view === 'automation') loadTimers(); }, EVERY);
+  clearInterval(timer); timer = setInterval(() => { refresh(); loadSteps(); if (view === 'automation') { loadTimers(); loadAutomations(); } }, EVERY);
 }

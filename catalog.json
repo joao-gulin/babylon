@@ -435,6 +435,24 @@
     }
    ],
    "confirm": "This removes the channel, its schedule and its clip lists from Tunarr. Your settings file and clips stay. Continue?"
+  },
+  {
+   "id": "automation-run",
+   "group": "Automation",
+   "name": "Run an automation",
+   "about": "Runs its steps now.",
+   "command": [
+    "scripts/automation.py",
+    "run",
+    "{id}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "id",
+     "label": "Automation"
+    }
+   ]
   }
  ],
  "timers": [

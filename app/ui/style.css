@@ -32,7 +32,7 @@ svg.spark{display:block;width:120px;height:30px}.spark path{fill:none;stroke:var
 #checks{list-style:none;padding:0;margin:0}#checks li{padding:3px 0}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 18px}dd{margin:0;font-family:monospace;user-select:all}
 dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:18px;max-width:min(900px,92vw)}dialog::backdrop{background:#0008}
-#ask{max-width:430px}#ask form,dialog footer{display:flex;justify-content:flex-end;gap:8px}#output{width:92vw}
+#ask{max-width:430px}#ask p{white-space:pre-line}#ask form,dialog footer{display:flex;justify-content:flex-end;gap:8px}#output{width:92vw}
 #output h2{margin:0;font-size:16px}#output pre{height:55vh;overflow:auto;background:var(--page);border:1px solid var(--line);border-radius:6px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--page);padding:3px 8px;border-radius:5px;font-size:12px}
 
@@ -103,6 +103,10 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 #steps .later{opacity:.55}#steps .now{border-width:2px;border-color:var(--ink)}#steps form,#steps .body{display:grid;gap:10px;margin-top:10px;justify-items:start}#steps #debridbox{width:100%}
 #steps fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}#steps fieldset small{display:block;color:var(--soft)}#steps .said{white-space:pre-wrap}#steps .said:empty{display:none}
 #next:not([hidden]){display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}
+/* automations */
+#automation-editor{width:min(680px,94vw)}#automation-editor h2{margin:0 0 12px;font-size:17px}#automation-editor h3{font-size:14px;margin:18px 0 6px}#automation-editor .fields{max-height:66vh;overflow:auto;padding:2px 8px 2px 2px}
+#automation-editor label{display:grid;gap:3px;font-size:12px;color:var(--soft)}#automation-editor label.check{display:flex;color:var(--ink);font-size:14px}#automation-editor label input:not([type=checkbox]),#automation-editor label select{color:var(--ink);font-size:14px;width:100%}
+#automation-editor .group{margin:0 0 9px}#automation-editor .chips label{display:flex;gap:5px;align-items:center;border:1px solid var(--line);color:var(--ink)}#automation-editor .stephead{display:flex;gap:6px;align-items:center}#automation-editor .stephead b{margin-right:auto}#automation-editor .stephead button{padding:1px 9px}
 /* what was asked for */
 .badge.asked{background:#0a7d0a;border-color:#0a7d0a;color:#fff}
 .quality{display:grid;gap:4px;margin-top:12px;justify-items:start}.quality select{max-width:100%}
