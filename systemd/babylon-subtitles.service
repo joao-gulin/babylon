@@ -1,0 +1,6 @@
+[Unit]
+Description=Babylon: get subtitles
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=@ROOT@/scripts/subtitles.py get

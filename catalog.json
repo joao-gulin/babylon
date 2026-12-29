@@ -152,6 +152,25 @@
    ]
   },
   {
+   "id": "subtitles",
+   "group": "Library",
+   "name": "Choose the languages of subtitles",
+   "about": "For the timer \"Get subtitles\". Codes of two letters, the best one first, such as pt-BR pt en.",
+   "command": [
+    "scripts/subtitles.py",
+    "set",
+    "{languages}"
+   ],
+   "fields": [
+    {
+     "id": "languages",
+     "label": "Languages, the best one first",
+     "default": "en",
+     "words": true
+    }
+   ]
+  },
+  {
    "id": "languages",
    "group": "Library",
    "name": "Choose the languages of downloads",
@@ -555,6 +574,11 @@
    "id": "babylon-repair",
    "name": "Put replaced files on the channels",
    "about": "Every 15 minutes: when a film or an episode got a better file, the schedules take the new one. Start times stay."
+  },
+  {
+   "id": "babylon-subtitles",
+   "name": "Get subtitles",
+   "about": "Every hour: looks for subtitles for films and episodes without them, what is on a channel soonest first. Needs the Open Subtitles plugin in Jellyfin, with your login, and the languages chosen in the Library tasks."
   }
  ]
 }

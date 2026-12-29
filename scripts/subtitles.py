@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Subtitles for films and shows, from Jellyfin's "Open Subtitles" plugin. Log in there first: Jellyfin > Dashboard > Plugins.
+
+  subtitles.py set LANGUAGE... [--not-for LANGUAGE...]   what to get, the best one first: subtitles.py set pt-BR pt en --not-for pt
+                                                         --not-for: nothing for films and shows that only have sound in these languages
+  subtitles.py list                                      how many are missing, and which come first; changes nothing
+  subtitles.py try [N]                                   which subtitle the next N titles would get; downloads nothing
+  subtitles.py get [N]                                   get them for the next N titles, or for all; stops when the plugin gives no more today
+
+What is on a channel soonest comes first. Each subtitle becomes a small file beside the video, so channels can show it without reading the whole film.
+Files that were there already are never replaced. The plugin reads a part of each video to find the exact match, so this goes one by one with pauses."""
+import fcntl, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CONFIG = f'{ROOT}/config/subtitles.json'
+CODES = {'pt': 'por', 'en': 'eng', 'es': 'spa', 'fr': 'fra', 'de': 'deu', 'it': 'ita', 'nl': 'nld', 'pl': 'pol', 'sv': 'swe', 'da': 'dan', 'no': 'nor', 'fi': 'fin', 'cs': 'ces', 'hu': 'hun', 'ro': 'ron',
+         'tr': 'tur', 'el': 'ell', 'ru': 'rus', 'uk': 'ukr', 'ja': 'jpn', 'ko': 'kor', 'zh': 'zho', 'ar': 'ara', 'he': 'heb', 'hi': 'hin'}
+OLD_CODES = {'pob': 'por', 'fre': 'fra', 'ger': 'deu', 'dut': 'nld', 'cze': 'ces', 'rum': 'ron', 'gre': 'ell', 'chi': 'zho'}
+AGAIN = 14 * 86400  # a title without a subtitle, or with a second choice, is looked up again after this
+PAUSE = 8
+KINDS = {'disc': r'blu-?ray|bdrip|brrip|bdremux|remux|\bbd\b', 'web': r'web-?dl|web-?rip|\bweb\b|amzn|\bnf\b|hmax|dsnp', 'tv': r'hdtv|pdtv|dsr', 'dvd': r'dvd'}
+CUTS = r"extended|director'?s|unrated|theatrical|final[ .]cut|remastered"
+
+
+class NoMore(Exception):
+    pass
+
+
+def three(code):
+    code = code.lower().split('-')[0]
+    return OLD_CODES.get(code) or CODES.get(code) or code
+
+
+def ask(path, method='GET', raw=False):
+    key = json.load(open(f'{ROOT}/config/logins.json'))['jellyfin_api_key']
+    base = os.environ.get('JELLYFIN_URL', 'http://localhost:8096').rstrip('/')
+    r = urllib.request.urlopen(urllib.request.Request(base + path, method=method, headers={'Authorization': f'MediaBrowser Token="{key}"'}), timeout=90).read()
+    return r if raw else json.loads(r or 'null')
+
+
+def settings():
+    try:
+        return json.load(open(CONFIG))
+    except FileNotFoundError:
+        sys.exit('Choose the languages first, for example: subtitles.py set pt-BR pt en')
+
+
+def keep(c):
+    with open(CONFIG + '.new', 'w') as f:
+        json.dump(c, f, indent=1, ensure_ascii=False)
+    os.replace(CONFIG + '.new', CONFIG)
+
+
+def beside(video, code):
+    return f'{os.path.splitext(video)[0]}.{three(code)}.srt'
+
+
+def rank(item, c):
+    """The place of the best separate subtitle it has in the list of languages; the length of the list when it has none."""
+    path, mine = item['Path'], c['done'].get(item['Path'], {})
+    places = [c['languages'].index(mine['language'])] if mine.get('language') in c['languages'] and os.path.exists(beside(path, mine['language'])) else []
+    ours = beside(path, mine['language']) if mine.get('language') else None
+    for s in item.get('MediaStreams') or []:
+        if s['Type'] == 'Subtitle' and s.get('IsExternal') and s.get('Path') != ours:
+            places += [i for i, l in enumerate(c['languages']) if three(l) == three(s.get('Language') or '')][:1]
+    places += [i for i, l in enumerate(c['languages']) if beside(path, l) != ours and os.path.exists(beside(path, l))]
+    return min(places, default=len(c['languages']))
+
+
+def needs(item, c, now):
+    if not item.get('Path') or not item.get('MediaStreams'):
+        return False
+    sound = {three(s.get('Language') or 'und') for s in item['MediaStreams'] if s['Type'] == 'Audio'}
+    if sound and sound <= {three(l) for l in c.get('not_for', [])}:
+        return False
+    return rank(item, c) > 0 and now - c['done'].get(item['Path'], {}).get('time', 0) > AGAIN
+
+
+def words(name):
+    return set(re.findall(r'[a-z0-9]+', name.lower()))
+
+
+def kinds(name):
+    return {k for k, r in KINDS.items() if re.search(r, name, re.I)}
+
+
+def score(r, item):
+    """How well a subtitle fits this file; None when it does not."""
+    if (r.get('Format') or 'srt').lower() != 'srt' or r.get('Forced') or r.get('AiTranslated') or r.get('MachineTranslated'):
+        return None
+    name, file = r.get('Name') or '', os.path.basename(item['Path'])
+    if item['Type'] == 'Episode':
+        said = re.search(r's(\d{1,2})[ ._-]?e(\d{1,3})(?!\d)', name, re.I)
+        real = (item.get('ParentIndexNumber'), item.get('IndexNumber'))
+        if said and None not in real and (int(said[1]), int(said[2])) != real:
+            return None
+    points = 100 if r.get('IsHashMatch') else 0
+    rate = next((s.get('RealFrameRate') or s.get('AverageFrameRate') for s in item['MediaStreams'] if s['Type'] == 'Video'), None)
+    if rate and r.get('FrameRate') and not r.get('IsHashMatch'):
+        if abs(rate / r['FrameRate'] - 1) > .02 and r['FrameRate'] < 31 and rate < 31:
+            return None  # it would run away from the picture
+        points += 5
+    a, b = kinds(name), kinds(file)
+    points += 20 if a & b else -20 if a and b else 0
+    points -= 15 * len({x.lower() for x in re.findall(CUTS, name, re.I)} ^ {x.lower() for x in re.findall(CUTS, file, re.I)})
+    group = re.search(r'-([A-Za-z0-9]+)(?:\.\w{3})?$', file)
+    points += 25 if group and group[1].lower() in words(name) else 0
+    points += 20 * len(words(name) & words(file)) / max(len(words(file)), 1)
+    return points + min(math.log10((r.get('DownloadCount') or 0) + 1), 5) - (8 if r.get('HearingImpaired') else 0)
+
+
+def text(data):
+    for code in ('utf-8-sig', 'cp1252', 'latin-1'):
+        try:
+            return data.decode(code).replace('\r\n', '\n')
+        except UnicodeDecodeError:
+            pass
+
+
+def fits(t, minutes, kind):
+    """Its last words must come before the end of the video, but not long before it."""
+    times = [int(h) * 60 + int(m) + int(s) / 60 for h, m, s in re.findall(r'--> *(\d+):(\d\d):(\d\d)', t or '')]
+    if len(times) < 5:
+        return 'almost empty'
+    if minutes and max(times) > minutes + 1:
+        return 'longer than the video'
+    if minutes and max(times) < minutes * (.7 if kind == 'Movie' else .5):
+        return 'ends too early'
+
+
+def search(item, code):
+    found = ask(f'/Items/{item["Id"]}/RemoteSearch/Subtitles/{code}') or []
+    good = [(s, r) for r in found for s in [score(r, item)] if s is not None and s > -15]
+    return [r for _, r in sorted(good, key=lambda x: -x[0])]
+
+
+def title(item):
+    return f'{item["SeriesName"]} S{item.get("ParentIndexNumber") or 0:02}E{item.get("IndexNumber") or 0:02}' if item.get('SeriesName') else item['Name']
+
+
+def soonest():
+    """{Jellyfin id: when it is on a channel next}"""
+    out, now = {}, time.time() * 1000
+    try:
+        import channel as ch
+        for x in ch.api('GET', '/channels'):
+            p = ch.api('GET', f'/channels/{x["id"]}/programming')
+            ids = {i: ((y.get('program') or {}).get('externalId') or '').replace('-', '') for i, y in (p.get('programs') or {}).items()}
+            for t, i in ch.airings(p['lineup'], x['startTime']):
+                if t > now and ids.get(i):
+                    out[ids[i]] = min(t, out.get(ids[i], t))
+    except (SystemExit, OSError, KeyError) as e:
+        print(f'The channels do not answer, so the order is by name ({e})')
+    return out
+
+
+def missing(c):
+    items = ask('/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaStreams,Path')['Items']
+    when, now = soonest(), time.time()
+    left = [i for i in items if needs(i, c, now)]
+    return items, sorted(left, key=lambda i: (when.get(i['Id'].replace('-', ''), math.inf), title(i))), when
+
+
+def number(i):
+    """The plugin takes its numbers apart at the dashes, and the one in pt-BR confuses it: srt-pt-BR-123 becomes srt-pt-123."""
+    return re.sub(r'-([a-z]{2})-[A-Za-z]{2}-(\d+)$', r'-\1-\2', i)
+
+
+def one(item, c):
+    """Gets the best subtitle there is. Returns its language, or None."""
+    path, had = item['Path'], rank(item, c)
+    for code in c['languages'][:had]:
+        for r in search(item, code)[:3]:
+            try:
+                t = text(ask('/Providers/Subtitles/Subtitles/' + urllib.parse.quote(number(r['Id']), safe=''), raw=True))
+            except urllib.error.HTTPError as e:
+                raise NoMore(f'the plugin gave no file ({e.code})')
+            wrong = fits(t, (item.get('RunTimeTicks') or 0) / 6e8, item['Type'])
+            if wrong:
+                print(f'  Not "{r["Name"][:60]}": {wrong}', flush=True)
+                continue
+            target, mine = beside(path, code), c['done'].get(path, {}).get('language')
+            if os.path.exists(target) and not (mine and beside(path, mine) == target):
+                return None  # somebody else's file
+            with open(target + '.new', 'w', encoding='utf-8') as f:
+                f.write(t)
+            os.replace(target + '.new', target)
+            print(f'{title(item)}: {code}{", made for this file" if r.get("IsHashMatch") else ""}', flush=True)
+            return code
+    return None
+
+
+def alone():
+    """One at a time: the one that runs writes the settings file again and again."""
+    lock = open(CONFIG + '.lock', 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lock
+    except OSError:
+        print('It is running already')
+        sys.exit(0)
+
+
+def tell_tunarr():
+    """Tunarr shows a subtitle on a channel only after it has read the library again."""
+    time.sleep(10)
+    import channel as ch
+    ch.scan()
+
+
+def get(count):
+    lock = alone()  # noqa: F841, open until the end
+    c = settings()
+    left = missing(c)[1][:count]
+    new, none, failed, told = 0, 0, 0, True
+    for n, item in enumerate(left):
+        if n:
+            time.sleep(PAUSE)
+        try:
+            code = one(item, c)
+            failed = 0
+        except (NoMore, OSError) as e:
+            failed += 1
+            print(f'{title(item)}: {e}', flush=True)
+            if failed == 3:
+                print('Three times in a row: today\'s downloads are probably used up. The next run goes on from here.')
+                break
+            continue
+        old = c['done'].get(item['Path'], {})
+        c['done'][item['Path']] = {'language': code or old.get('language'), 'time': int(time.time())}
+        keep(c)
+        if code:
+            new += 1
+            told = False
+            try:
+                ask(f'/Items/{item["Id"]}/Refresh?metadataRefreshMode=Default&imageRefreshMode=None', 'POST')
+            except OSError:
+                pass  # Jellyfin finds it at its next scan
+            if new % 50 == 0:
+                tell_tunarr()
+                told = True
+        else:
+            none += 1
+            print(f'{title(item)}: nothing that fits', flush=True)
+    print(f'{new} new subtitles, {none} titles without one')
+    if not told:
+        tell_tunarr()
+
+
+def main(args):
+    if args[:1] == ['set'] and len(args) > 1:
+        i = args.index('--not-for') if '--not-for' in args else len(args)
+        langs, no = args[1:i], args[i + 1:]
+        if not langs or not all(re.fullmatch(r'[a-z]{2}(-[A-Za-z]{2})?', l) for l in langs + no):
+            sys.exit('Use codes of two letters: pt-BR pt en')
+        lock = alone()  # noqa: F841
+        done = json.load(open(CONFIG)).get('done', {}) if os.path.exists(CONFIG) else {}
+        keep({'languages': langs, 'not_for': no, 'done': done})
+        print('Subtitles: ' + ', then '.join(langs) + (f'. None for films and shows that only have {", ".join(no)}' if no else ''))
+    elif args == ['list']:
+        c = settings()
+        items, left, when = missing(c)
+        have = [rank(i, c) for i in items if i.get('Path')]
+        print(f'{len(items)} films and episodes, {len(left)} to look up now')
+        for n, l in enumerate(c['languages']):
+            print(f'  {l}: {have.count(n)}')
+        for i in left[:10]:
+            t = when.get(i['Id'].replace('-', ''))
+            print(f'  {time.strftime("%a %d %b %H:%M", time.localtime(t / 1000)) if t else "not planned":18} {title(i)}')
+    elif args[:1] in (['try'], ['get']) and len(args) < 3 and all(a.isdigit() for a in args[1:]):
+        if args[0] == 'get':
+            return get(int(args[1]) if args[1:] else None)
+        c = settings()
+        for item in missing(c)[1][:int(args[1]) if args[1:] else 5]:
+            r, code = next(((x[0], l) for l in c['languages'][:rank(item, c)] for x in [search(item, l)] if x), (None, None))
+            print(f'{title(item)}: ' + (f'{code}, {"made for this file, " if r.get("IsHashMatch") else ""}{r["Name"][:80]}' if r else 'nothing that fits'), flush=True)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

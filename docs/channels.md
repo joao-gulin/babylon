@@ -212,6 +212,15 @@ Under **Automation > Run something once > Commercials**, the app can download Am
 ## Languages of downloads
 `scripts/languages.py set English Portuguese` lets Sonarr and Radarr take only releases in these languages: one with both comes first, then the first language. Others beside them count against a release. With `--original Japanese Korean`, films and shows made in those languages may also stay as they are when nothing better is found; `subtitles` above then helps on a channel. `show` prints the rule, `off` removes it, and the settings from before are in `backups/languages/`. Names of releases can be wrong, so look at a file that surprises you.
 
+## Subtitles
+A channel shows subtitles that are separate files beside the video. Those inside a video need Tunarr's "subtitle extraction", which reads every coming film whole: too much for files that come over the internet. `scripts/subtitles.py` gets separate ones from OpenSubtitles.com:
+
+1. In Jellyfin, install the plugin **Open Subtitles** (Dashboard > Plugins), restart Jellyfin, and enter your account there. A free account gives a few downloads a day.
+2. `scripts/subtitles.py set pt-BR pt en --not-for pt`: the languages, the best one first. `--not-for` leaves out what only has sound in that language.
+3. Turn on the timer **Get subtitles**, or run `scripts/subtitles.py get`. `list` shows what is missing and `try` what it would choose.
+
+What is on a channel soonest comes first. Subtitles made by machines are left out, and so are those that do not fit the length or the speed of the video. A title without a good one is looked up again after two weeks. The channel needs `subtitles` above.
+
 ## Tips
 - Watch the first evening with **Logs** open on Tunarr.
 - Each channel that someone watches is one video to encode. Tunarr also keeps going for a moment after the last viewer leaves.
