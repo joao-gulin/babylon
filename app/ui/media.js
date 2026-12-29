@@ -140,17 +140,26 @@ async function loadDownloads() {
   if (mine !== turn.downloads || !r) return;
   const bad = r.items.filter(d => d.level === 'bad').length, n = r.items.length;
   $('#downloadcount').textContent = [n === 1 ? '1 download' : `${n} downloads`, bad && `${bad} with a problem`].filter(Boolean).join(', ');
+  const rows = r.items.map(d => [d, downloadRow(d)]);
   const order = ['bad', 'warn', '', 'good'];
-  refill($('#downloadlist'), ...(n ? r.items.sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level)).map(downloadRow)
+  refill($('#downloadlist'), ...(n ? rows.sort(([a], [b]) => order.indexOf(a.level) - order.indexOf(b.level)).map(x => x[1])
     : r.problems.length ? [] : [el('p', { className: 'empty', textContent: 'Nothing is downloading.' })]));
 }
 function downloadRow(d) {
+  // Sonarr and Radarr say "downloading" even when nobody shares the files
+  const hours = (Date.now() - new Date(d.added)) / 3600000;
+  if (d.state === 'Downloading' && hours > .25 && (!d.size || d.left === d.size)) {
+    d.level = 'warn'; d.state = 'Nothing received yet';
+    d.why.push(`Waiting for ${hours < 1 ? Math.round(hours * 60) + ' minutes' : Math.round(hours) === 1 ? 'an hour' : Math.round(hours) + ' hours'}. Perhaps nobody is sharing this release. Try another one.`);
+  }
   const row = el('div', { className: 'row' }), name = d.part ? `${d.title}, ${d.part}` : d.title;
   const act = (label, action, question) => {
     const b = el('button', { textContent: label, onclick: async () => {
       if (!await ask(question)) return;
       for (const x of row.children) x.disabled = true;
-      await attempt('download', () => invoke('download_action', { service: d.app, id: d.id, action })); loadDownloads();
+      const behind = await attempt('download', () => invoke('download_action', { service: d.app, id: d.id, action }));
+      $('#downloadnote').textContent = behind ? `Done for ${name}. The download app could not delete its own part, so that stays there and in TorBox. It does no harm.` : '';
+      loadDownloads();
     } });
     b.setAttribute('aria-label', `${label}: ${name}`); b.dataset.key = d.app + d.id + action; row.append(b);
   };

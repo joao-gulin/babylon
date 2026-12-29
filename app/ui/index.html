@@ -37,7 +37,7 @@
       <div id="filters" class="row"><button data-filter="all">All</button><button data-filter="pending">Waiting for approval</button><button data-filter="processing">On their way</button><button data-filter="available">Available</button><button data-filter="failed">Failed</button></div>
       <p id="requestcount" class="muted"></p><div id="requestlist"></div><p class="center"><button id="morerequests" hidden>Show more</button></p>
     </div>
-    <div id="tab-downloads" hidden><p id="downloadcount" class="muted"></p><div id="downloadlist"></div></div>
+    <div id="tab-downloads" hidden><p id="downloadcount" class="muted"></p><p id="downloadnote" role="status"></p><div id="downloadlist"></div></div>
     <div id="tab-titles" hidden>
       <div class="row"><input id="titlefilter" type="search" placeholder="Find in your library" aria-label="Find in your library"><select id="titlekind" aria-label="Kind"><option value="">Films and shows</option><option value="radarr">Films</option><option value="sonarr">Shows</option></select></div>
       <div id="states" class="row"><button data-state="all">All</button><button data-state="missing">Missing</button><button data-state="waiting">Not out yet</button><button data-state="coming">Calendar</button></div>

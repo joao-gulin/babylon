@@ -180,7 +180,7 @@ fn downloads(app: State<App>) -> arr::Both<arr::Download> {
 
 /// action: remove, or replace to look for another release
 #[tauri::command(async)]
-fn download_action(app: State<App>, service: String, id: u64, action: String) -> Answer<()> {
+fn download_action(app: State<App>, service: String, id: u64, action: String) -> Answer<bool> {
     app.arr(&service)?.download_action(id, &action)
 }
 

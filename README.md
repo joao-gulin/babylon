@@ -161,7 +161,7 @@ Closing the app also stops running tasks, but not the servers or the timers.
 - It is then searched for, added to TorBox, and shown in Jellyfin. A film that is not out yet stays on the list until it is.
 - **Requests** lists all requests and where they are. You can approve, decline, try again or delete one. Deleting removes only the request, never files.
 
-- **Downloads** shows what Sonarr and Radarr are fetching, how far it is, and why something is stuck. *Try another* deletes a download, blocks that release and looks for a different one. *Remove* deletes the download only; the title stays wanted, so it can be found again later. Both ask first.
+- **Downloads** shows what Sonarr and Radarr are fetching, how far it is, and why something is stuck. *Try another* deletes a download, blocks that release and looks for a different one. *Remove* deletes the download only; the title stays wanted, so it can be found again later. Both ask first. A download that has received nothing for 15 minutes is marked, because often nobody shares that release any more.
 - **My library** lists every film and show, with filters for what is missing or not out yet. Open a title to search again for what is missing. **Calendar** shows what comes out in the next 90 days.
 
 ![The Downloads tab](docs/images/downloads.png)

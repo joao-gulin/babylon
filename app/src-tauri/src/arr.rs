@@ -31,6 +31,7 @@ pub struct Download {
     pub left: Option<f64>,
     /// 00:12:30
     pub time_left: String,
+    pub added: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -140,6 +141,13 @@ fn state(r: &Value) -> (&'static str, String) {
     (if trouble && level != "bad" { "warn" } else { level }, label.to_string())
 }
 
+/// The download app answered, but failed to delete. Decypharr does this for names longer than Linux allows,
+/// and then the download could never be removed or replaced. Not when the app is only switched off.
+fn cannot_delete(code: u16, v: &Value) -> bool {
+    let said = v["description"].as_str().unwrap_or("");
+    code == 500 && said.contains("[500:") && said.contains("/torrents/delete")
+}
+
 impl Arr {
     pub fn new(root: &Path, app: &str, address: &str) -> Result<Self, String> {
         let app = app_name(app)?;
@@ -149,9 +157,17 @@ impl Arr {
         Ok(Self { app, base: format!("{}/api/v3", address.trim_end_matches('/')), key: key.into() })
     }
 
+    fn name(&self) -> &'static str {
+        if self.app == "sonarr" { "Sonarr" } else { "Radarr" }
+    }
+
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-        let name = if self.app == "sonarr" { "Sonarr" } else { "Radarr" };
-        let (code, value) = api(name, method, &format!("{}{path}", self.base), &self.key, body)?;
+        let (code, value) = api(self.name(), method, &format!("{}{path}", self.base), &self.key, body)?;
+        self.check(code, value)
+    }
+
+    fn check(&self, code: u16, value: Value) -> Result<Value, String> {
+        let name = self.name();
         if !(200..300).contains(&code) {
             // Wrong input is told as a list
             let why = value["message"].as_str().or(value[0]["errorMessage"].as_str()).unwrap_or("no reason given");
@@ -190,19 +206,25 @@ impl Arr {
                 app: self.app, id: r["id"].as_u64()?, media: id.as_u64().filter(|i| *i > 0),
                 title: media["title"].as_str().or(r["title"].as_str()).unwrap_or("Unknown").into(),
                 part: episodes(g), release: text(&r["title"]), level, state, why,
-                left: size.and(r["sizeleft"].as_f64()).filter(|l| *l >= 0.0), size, time_left: text(&r["timeleft"]),
+                left: size.and(r["sizeleft"].as_f64()).filter(|l| *l >= 0.0), size, time_left: text(&r["timeleft"]), added: text(&r["added"]),
             })
         }).collect())
     }
 
     /// remove: stop and delete the download. replace: also never take this release again, and look for another.
-    pub fn download_action(&self, id: u64, action: &str) -> Result<(), String> {
+    /// True when the download app could not delete its part, so that stays behind there.
+    pub fn download_action(&self, id: u64, action: &str) -> Result<bool, String> {
         let block = match action {
             "remove" => false,
             "replace" => true,
             _ => return Err(format!("Unknown action {action}")),
         };
-        self.call("DELETE", &format!("/queue/{id}?removeFromClient=true&blocklist={block}&skipRedownload=false"), None).map(|_| ())
+        let path = |client: bool| format!("/queue/{id}?removeFromClient={client}&blocklist={block}&skipRedownload=false");
+        let (code, value) = api(self.name(), "DELETE", &format!("{}{}", self.base, path(true)), &self.key, None)?;
+        if !cannot_delete(code, &value) {
+            return self.check(code, value).map(|_| false);
+        }
+        self.call("DELETE", &path(false), None).map(|_| true)
     }
 
     pub fn titles(&self) -> Result<Vec<Title>, String> {
@@ -302,6 +324,15 @@ mod tests {
             assert!(sent.starts_with("POST /api/v3/command "));
             assert_eq!(serde_json::from_str::<Value>(sent.split_once("\r\n\r\n").unwrap().1).unwrap(), body);
         }
+    }
+
+    #[test]
+    fn only_a_failed_delete_goes_around_the_download_app() {
+        let v = |d: &str| json!({"message": "Failed to connect to qBittorrent, check your settings.", "description": d});
+        let failed = "HTTP request failed: [500:InternalServerError] [POST] at [http://decypharr:8282/api/v2/torrents/delete]";
+        assert!(cannot_delete(500, &v(failed)));
+        assert!(!cannot_delete(500, &v("Connection refused (decypharr:8282)")));
+        assert!(!cannot_delete(200, &v(failed)) && !cannot_delete(500, &Value::Null));
     }
 
     #[test]
