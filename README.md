@@ -128,7 +128,7 @@ The first time, the app says in a few words what it does, and shows **Start here
 5. **Add your first film or show** in the Library.
 6. **Make a TV channel** from what you have. Optional.
 
-After the last step a short tour shows every page; **Show me around** at the bottom left starts it again. **Find** (Ctrl K) leads to any page, setting, job or channel.
+**Show me around** at the bottom left is a short tour of every page; after the last step the Dashboard offers it too. **Find** (Ctrl K) leads to any page, setting, job or channel.
 
 Everything else is under **Setup**: more services, the graphics device, the timers, and the passwords that were made. If you know your way around, *Skip the guide* shows it all at once.
 
@@ -148,7 +148,8 @@ Without the app, the same steps are:
     sudo bash scripts/setup-root.sh
     scripts/import-containers.py find           # servers you already have; see the top of the file for taking them over
     scripts/setup-all.sh
-    scripts/install-timers.sh
+
+**Intel graphics, installed with version 0.2.1 or older?** That version gave Tunarr AMD's driver, so channels could not play. Run *Configure the services* under **Setup** once.
 
 **NVIDIA card.** If your computer has one and its driver runs, steps 1 and 3 set it up: they install [nvidia-container-toolkit](https://github.com/NVIDIA/nvidia-container-toolkit), lend the card to Tunarr, encode a test picture and add the profile *TV 1080p NVIDIA*. On an installation you already have, the app offers this once, and it stays under **Setup** (or run `scripts/setup-nvidia.py on`). Then choose that profile for a channel under **Channels**. With no AMD or Intel graphics beside it, all channels use the card by themselves. Babylon never installs the driver. The installation was tested on Arch, Debian, Ubuntu and Fedora; openSUSE is untested. If you have your own `compose.override.yaml`, it is left alone: copy the lines from `compose.nvidia.example.yaml` yourself.
 

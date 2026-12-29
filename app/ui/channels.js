@@ -44,14 +44,14 @@ function drawChannels(list) {
 }
 $('#newchannel').onsubmit = async e => {
   e.preventDefault(); const f = e.target, title = f.elements.name.value.trim(), kind = f.elements.kind.value, problem = f.querySelector('.problem');
-  // The file gets a simple name; the channel keeps the one that was typed
-  const name = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (!name) { problem.textContent = 'Use at least one letter or digit.'; return; }
-  if ((await invoke('channels').catch(() => [])).some(c => c.id === name)) { problem.textContent = 'You already have a channel with this name.'; return; }
+  // The file gets a simple name, with a number when that is taken or nothing is left of it; the channel keeps the one that was typed
+  const plain = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), have = await invoke('channels').catch(() => []);
+  let name = plain || 'channel-1'; for (let n = 2; have.some(c => c.id === name); n++) name = `${plain || 'channel'}-${n}`;
+  if (have.some(c => c.settings?.name === title)) { problem.textContent = 'You already have a channel with this name.'; return; }
   $('#newdialog').close(); if (!await runTask(channelTask('new'), { name, kind })) return;
   $('#output').close(); f.reset();
   const made = (await invoke('channels')).find(c => c.id === name);
-  if (made?.settings) { made.settings.name = title; if (kind === 'shows') made.settings.groups = [{ name: 'Shows', share: 100, shows: [] }]; editChannel(name, made.settings); }
+  if (made?.settings) { made.settings.name = title; await attempt('channels', () => invoke('save_channel', { id: name, settings: made.settings })); if (kind === 'shows') made.settings.groups = [{ name: 'Shows', share: 100, shows: [] }]; editChannel(name, made.settings); }
 };
 
 function openNewChannel() { const d = $('#newdialog'); d.querySelector('.problem').textContent = ''; d.showModal(); d.querySelector('input').focus(); }

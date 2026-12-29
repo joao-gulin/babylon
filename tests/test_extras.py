@@ -1,4 +1,4 @@
-import importlib.util, os, socket, tempfile, threading, unittest
+import importlib.util, os, socket, tempfile, threading, unittest, unittest.mock
 def load(name):
     s = importlib.util.spec_from_file_location(name.replace('-', '_'), os.path.join(os.path.dirname(__file__), f'../scripts/{name}.py')); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 here = os.getcwd(); vpn, usenet, nas = load('setup-qbittorrent'), load('setup-usenet'), load('nas'); os.chdir(here); nvidia = load('setup-nvidia')
@@ -52,7 +52,7 @@ class Nvidia(unittest.TestCase):
         self.assertTrue(nvidia.lent('services:\n  tunarr:\n    deploy:\n      resources:\n        reservations:\n          devices:\n            - driver: nvidia\n'))
         for no in ('', 'services:\n  tunarr:\n    # devices: ["nvidia.com/gpu=all"]\n', 'services:\n  tunarr:\n    image: x\n  jellyfin:\n    devices: ["nvidia.com/gpu=all"]\n'): self.assertFalse(nvidia.lent(no))
 
-moving, prepare = load('import-containers'), load('prepare')
+moving, prepare, h264 = load('import-containers'), load('prepare'), load('h264')
 class Transfer(unittest.TestCase):
     def container(self, image='lscr.io/linuxserver/sonarr:latest', version='4.0.1.9-ls1', mounts=(), **host):
         return {'Name': '/mine', 'Config': {'Image': image, 'Labels': {'org.opencontainers.image.version': version}, 'Env': []}, 'State': {'Running': True}, 'HostConfig': {'NetworkMode': 'x_default', **host},
@@ -99,11 +99,33 @@ class Transfer(unittest.TestCase):
         self.assertEqual(device, '/dev/null'); self.assertIn('TZ=Asia/Tokyo', text); self.assertIn('TORBOX_API_KEY=k', text); self.assertIn(f'PUID={os.getuid()}', text); self.assertEqual(text.count('RENDER_DEVICE='), 1)
 
 
-class Chips(unittest.TestCase):
-    def test_every_maker_gets_a_driver_that_fits(self):
-        with tempfile.TemporaryDirectory() as d:
-            for n, vendor in enumerate(['0x1002', '0x8086', '0x1af4']):
-                p = os.path.join(d, f'renderD{128 + n}', 'device'); os.makedirs(p)
-                with open(p + '/vendor', 'w') as f: f.write(vendor + '\n')
-            # AMD's driver on an Intel chip cannot encode at all
-            self.assertEqual([prepare.chip(f'/dev/dri/renderD{128 + n}', d) for n in range(4)], [('AMD', 'radeonsi'), ('Intel', 'system'), ('graphics', 'system'), ('graphics', 'system')])
+class Encoding(unittest.TestCase):
+    def run_with(self, program, answer, work):
+        """Runs work() with a made-up program in front of the real one"""
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, PATH=d + os.pathsep + os.environ['PATH']):
+            with open(f'{d}/{program}', 'w') as f: f.write('#!/bin/sh\n' + answer)
+            os.chmod(f'{d}/{program}', 0o755); return work()
+
+    def test_the_test_picture(self):
+        with unittest.mock.patch.object(prepare, 'vendor', lambda d: '0x8086'):
+            self.assertIn('works', self.run_with('docker', 'exit 0', lambda: prepare.try_encoding('/dev/x')))
+            said = self.run_with('docker', 'echo no such profile >&2; exit 1', lambda: prepare.try_encoding('/dev/x')); self.assertIn('WARNING', said); self.assertIn('no such profile', said)
+        # An NVIDIA card cannot do it this way, and that is no fault
+        with unittest.mock.patch.object(prepare, 'vendor', lambda d: '0x10de'):
+            self.assertNotIn('WARNING', self.run_with('docker', 'exit 1', lambda: prepare.try_encoding('/dev/x')))
+
+    def test_an_ffmpeg_without_x264_is_enough(self):
+        self.addCleanup(h264.has_x264.cache_clear)
+        for listed, wanted in ((' V....D libx264   x', ['libx264', '-preset', 'veryfast', '-crf', '19']), (' V....D libopenh264   x', ['libopenh264', '-b:v', '8M'])):
+            h264.has_x264.cache_clear()
+            self.assertEqual(self.run_with('ffmpeg', f'echo "{listed}"', lambda: h264.h264(19, '8M')), ['-c:v', *wanted])
+
+    def test_the_profile_keeps_its_name(self):
+        """Channels are tied to the name. Only the lines about the profile run here."""
+        with open(os.path.join(os.path.dirname(__file__), '../scripts/setup-tunarr.py')) as f: text = f.read()
+        part = text[text.index("c=t('GET','/transcode_configs')"):text.index('print(prepare')]
+        with tempfile.TemporaryDirectory() as root:
+            with open(root + '/.env', 'w') as f: f.write('RENDER_DEVICE=/dev/dri/renderD7\n')
+            for old, new in (('Default Config', 'TV 1080p'), ('TV 1080p AMD', 'TV 1080p AMD')):
+                sent = []; exec(part, {'ROOT': root, 't': lambda method, path, body=None: sent.append(body) if body else [{'id': 'a', 'name': old, 'vaapiDriver': 'radeonsi'}]})
+                self.assertEqual([(c['name'], c['vaapiDriver'], c['vaapiDevice']) for c in sent], [(new, 'system', '/dev/dri/renderD7')])

@@ -19,7 +19,7 @@ pub struct Progress {
 
 /// What is left to do, and how, in words for a person. The page has its own texts for the same steps.
 pub const STEPS: [(&str, &str, &str); 6] = [
-    ("computer", "Prepare this computer", "In the app, under \"Start here\", press Prepare. It installs Docker and the tools the scripts need, makes /srv/media, and asks for the password of this computer."),
+    ("computer", "Prepare this computer", "In the app, under \"Start here\", press Prepare. It installs Docker and the tools the scripts need, makes /srv/media, and asks for the password of this computer. If Babylon was installed before, Docker is probably not running: start it with \"sudo systemctl start docker\"."),
     ("debrid", "Connect a debrid service", "In the app, paste the API key of the service. Never ask for the key in a chat: it belongs only in the app."),
     ("servers", "Install the servers", "In the app, press Install. The download is several GB. If it stopped halfway, press Install again: it keeps what is done."),
     ("indexer", "Add an indexer", "In the app, open Indexers and add a site to search. Public ones need no account."),

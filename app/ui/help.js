@@ -23,40 +23,36 @@ $('#welcome button').onclick = () => $('#welcome').close();
 $('#welcome').addEventListener('close', () => { localStorage.welcomed = 1; });
 
 // ---- the tour: one page after the other, beside its name in the menu
-const TOUR = [['dashboard', 'Dashboard', 'Start here every day. The buttons at the top are what you do most; below them you see whether every server is well.'],
-  ['media', 'Library', 'Search for a film or show and press Request. "Downloads" shows how far it is, "My library" what you have.'],
-  ['channels', 'Channels', 'TV channels from your own films and shows. Press New channel, choose what is on it, look at the preview, then press Build.'],
-  ['automation', 'Automation', 'Jobs that run by themselves, such as a weekly backup. You can also make your own, or run a job once.'],
-  ['indexers', 'Indexers', 'The sites that are searched. If nothing is ever found, add another one here.'],
-  ['logs', 'Logs', 'You rarely need this. When a server has a problem, its messages are here.'],
-  ['setup', 'Setup', 'Your accounts, subtitles, settings and passwords.'],
-  ['', 'Lost? Press Find', 'Press this button, or Ctrl K, and type what you want: "password", "subtitles", the name of a channel. You can see this tour again with "Show me around".']];
-let tourAt = -1;
-function startTour() { if ($('nav [data-view=dashboard]').hidden) return welcomeAgain(); showTour(0); }
-function welcomeAgain() { $('#welcome').showModal(); }
+// Only pages that are open already. Before the servers are there, the welcome says what there is to know.
+let stops = [], tourAt = -1;
+function startTour() {
+  $('#touroffer').hidden = true; if ($('nav [data-view=dashboard]').hidden) return $('#welcome').showModal();
+  stops = Object.keys(ABOUT).map(name => [$(`nav [data-view=${name}]`), ABOUT[name], name]).filter(([b]) => !b.hidden);
+  stops.push([$('#findopen'), 'Lost? Press this button, or Ctrl K, and type what you want: "password", "subtitles", the name of a channel. "Show me around" starts this tour again.']); showTour(0);
+}
 function showTour(i) {
   document.querySelector('nav .here')?.classList.remove('here');
-  const box = $('#tour'); tourAt = i; box.hidden = i < 0 || i >= TOUR.length; if (box.hidden) { tourAt = -1; return; }
-  const [name, title, text] = TOUR[i], b = name ? $(`nav [data-view=${name}]`) : $('#findopen');
+  const box = $('#tour'), was = tourAt; tourAt = i; box.hidden = i < 0 || i >= stops.length; if (box.hidden) { tourAt = -1; if (was >= 0) $('#helpopen').focus(); return; }
+  const [b, text, name] = stops[i];
   if (name) go(name);
   b.classList.add('here'); b.scrollIntoView({ block: 'nearest' });
-  box.querySelector('small').textContent = `${i + 1} of ${TOUR.length}`; box.querySelector('b').textContent = title; box.querySelector('p').textContent = text;
-  box.querySelector('[data-do=back]').disabled = !i; relabel(box.querySelector('[data-do=next]'), i === TOUR.length - 1 ? 'Done' : 'Next');
+  box.querySelector('small').textContent = `${i + 1} of ${stops.length}`; box.querySelector('b').textContent = tabName(b); box.querySelector('p').textContent = text;
+  box.querySelector('[data-do=back]').disabled = !i; relabel(box.querySelector('[data-do=next]'), i === stops.length - 1 ? 'Done' : 'Next');
   const r = b.getBoundingClientRect(); box.style.left = r.right + 14 + 'px'; box.style.top = Math.max(12, Math.min(r.top - 8, innerHeight - box.offsetHeight - 12)) + 'px';
   box.querySelector('[data-do=next]').focus();
 }
 $('#tour').onclick = e => { const what = e.target.closest('button')?.dataset.do; if (what) showTour(what === 'end' ? -1 : tourAt + (what === 'next' ? 1 : -1)); };
-$('#helpopen').onclick = startTour;
+$('#helpopen').onclick = $('#touroffer button').onclick = startTour;
 $('#helpopen').prepend(icon('first')); $('#findopen').prepend(icon('search'));
 
 // ---- find anything
 // [name, where it is, other words people use, what it does]
 function places() {
   const open = b => !b.hidden, all = [];
-  for (const b of document.querySelectorAll('nav [data-view]')) if (open(b)) all.push([[...b.childNodes].find(n => n.nodeType === 3).data, 'Page', ABOUT[b.dataset.view] || '', () => go(b.dataset.view)]);
+  for (const b of document.querySelectorAll('nav [data-view]')) if (open(b)) all.push([tabName(b), 'Page', ABOUT[b.dataset.view] || '', () => go(b.dataset.view)]);
   const can = name => open($(`nav [data-view=${name}]`));
   if (can('media')) for (const [t, n, more] of [['discover', 'Search and request films and shows', 'add download new movie series'], ['requests', 'Requests', 'asked approve decline'], ['downloads', 'Downloads', 'stuck progress coming'], ['titles', 'My library', 'missing calendar what I have']]) all.push([n, 'Library', more, () => openTab(t)]);
-  if (can('channels')) all.push(['New channel', 'Channels', 'make create tv', () => { go('channels'); openNewChannel(); }], ['Holidays', 'Channels', 'christmas halloween', () => jump('channels', 'Holidays')], ...(library?.on_air || []).map(c => [`${c.number} ${c.name}`, 'Channel', '', () => go('channels')]));
+  if (can('channels')) all.push(['New channel', 'Channels', 'make create tv', () => { go('channels'); openNewChannel(); }], ['Holidays', 'Channels', 'christmas halloween', () => jump('channels', 'Holidays')], ...(library?.on_air || []).map(c => [`${c.number} ${c.name}`, 'Channel', '', () => jump('channels', `${c.number}  ${c.name}`)]));
   if (can('automation')) all.push(['New automation', 'Automation', 'schedule timer job', () => { go('automation'); editAutomation(); }], ...catalog.timers.map(t => [t.name, 'Automation, included', t.about, () => jump('automation', 'Included')]),
     ...catalog.tasks.filter(t => !t.hidden && t.group !== 'Setup').map(t => [t.name, `Automation, ${t.group}`, t.about, () => showTask(t)]));
   if (can('indexers')) all.push(['Add an indexer', 'Indexers', 'site torrent search tracker', () => jump('indexers', 'Add an indexer')]);
@@ -66,9 +62,16 @@ function places() {
 }
 const SETUP_PARTS = [['Checks', 'what is missing problem'], ['Debrid services', 'torbox real-debrid api key account'], ['Subtitles', 'opensubtitles language'], ['Other sources', 'vpn mullvad qbittorrent usenet nas drive'], ['Settings', 'time zone graphics device'], ['Installation', 'install again timers nvidia'], ['Passwords', 'login sign in user name jellyfin'], ['Project folder', 'where files path']];
 function jump(name, title) {
-  go(name); const h = [...document.querySelectorAll(`#${name} h2`)].find(h => h.textContent === title); if (!h) return;
-  h.scrollIntoView({ block: 'start' }); h.classList.remove('found'); void h.offsetWidth; h.classList.add('found');
+  const show = () => {
+    const h = [...document.querySelectorAll(`#${name} h2, #${name} h3`)].find(h => h.textContent === title); if (!h) return;
+    h.scrollIntoView({ block: 'start' }); h.classList.remove('found'); void h.offsetWidth; h.classList.add('found');
+  };
+  const loaded = go(name), before = touched; show();
+  // What is loaded meanwhile pushes it down again. Someone who moved on is left alone.
+  loaded.then(() => { if (view === name && touched === before) show(); });
 }
+let touched = 0;
+for (const what of ['wheel', 'pointerdown', 'keydown']) addEventListener(what, () => { touched++; }, { capture: true, passive: true });
 // Only shows the job: starting it stays a choice
 function showTask(t) {
   go('automation'); const d = [...document.querySelectorAll('#tasklist details')].find(d => d.firstChild.textContent === t.group); if (!d) return;
@@ -78,7 +81,9 @@ $('#setupjump').append(...SETUP_PARTS.map(([title]) => el('button', { type: 'but
 
 const simple = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 let results = [], chosen = 0;
-function openFind() { if (!folder || document.querySelector('dialog[open]')) return; showTour(-1); const d = $('#find'), i = d.querySelector('input'); i.value = ''; d.showModal(); drawFind(); }
+function openFind() { if (!folder || document.querySelector('dialog[open]')) return; showTour(-1); const d = $('#find'), i = d.querySelector('input'); i.value = ''; d.showModal(); drawFind();
+  if (!library && !$('nav [data-view=channels]').hidden) loadLibrary().then(() => { if (d.open) drawFind(); }); // for the names of the channels
+}
 function drawFind() {
   const words = simple($('#find input').value).split(/\s+/).filter(Boolean);
   // What starts with the word goes before what only mentions it

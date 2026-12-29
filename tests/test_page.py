@@ -23,5 +23,16 @@ class Names(unittest.TestCase):
         self.assertEqual([f.name for f in UI.glob('*.js') if f'src="{f.name}"' not in page], [])
 
 
+class Places(unittest.TestCase):
+    def test_find_leads_to_headings_that_are_there(self):
+        page, script = (UI / 'index.html').read_text(), (UI / 'help.js').read_text()
+        parts = re.findall(r"\['([^']+)', '[^']*'\]", re.search(r'const SETUP_PARTS = (.*)', script)[1])
+        asked = [('setup', p) for p in parts] + re.findall(r"jump\('(\w+)', '([^']+)'\)", script)
+        self.assertGreater(len(parts), 5)
+        for section, title in asked:
+            inside = re.search(rf'<section id="{section}".*?</section>', page, re.S)[0]
+            self.assertRegex(inside, rf'<h2[^>]*>{re.escape(title)}</h2>')
+
+
 if __name__ == '__main__':
     unittest.main()

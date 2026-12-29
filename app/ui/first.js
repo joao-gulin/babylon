@@ -48,7 +48,7 @@ function serversForm() {
 }
 
 function finishSteps() { stepsDone = true; localStorage.stepsDone = 1; drawSteps(null); if (view === 'first') go('dashboard'); }
-$('#skipsteps').onclick = async () => { if (await ask('Show everything now? Parts whose servers are not ready yet will show errors.')) { finishSteps(); startTour(); } };
+$('#skipsteps').onclick = async () => { if (await ask('Show everything now? Parts whose servers are not ready yet will show errors.')) finishSteps(); };
 $('#next button').onclick = () => go('first');
 
 function drawSteps(p) {
@@ -76,6 +76,6 @@ async function loadSteps(first) {
   if (STEPS.every(s => s.done(p))) {
     // A server that is down hides nothing, but does not finish the guide either
     if ([p.indexers, p.ready, p.channels].includes(null)) { shownStep = null; drawSteps(null); if (view === 'first') go('dashboard'); return; }
-    const was = shownStep; finishSteps(); if (was) startTour(); return; }
-  const open = drawSteps(p); if (first) welcome(); if (first || !open.has(view)) { view = 'first'; if (!first) go('first'); }
+    $('#touroffer').hidden = !shownStep; finishSteps(); return; }
+  const open = drawSteps(p); if (first && !p.servers) welcome(); if (first || !open.has(view)) { view = 'first'; if (!first) go('first'); }
 }

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
 [ -w /srv/media ] || { echo "Run setup-root.sh first"; exit 1; }
-n=0; all=$(grep -c "^step " "$0")
+n=0; all=$(grep -c "^step " scripts/setup-all.sh)
 step() { n=$((n + 1)); echo; echo "== $n/$all $*"; }   # the app shows this as progress
 # The second number is how many minutes to wait
 wait_for() { for _ in $(seq $((${2:-3} * 30))); do curl -fsS -m 3 -o /dev/null "http://localhost:$1" 2>/dev/null && return; sleep 2; done; echo "No answer from localhost:$1"; exit 1; }

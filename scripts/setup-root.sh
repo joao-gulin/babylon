@@ -40,7 +40,7 @@ install_tools() {
   elif command -v zypper >/dev/null; then zypper --non-interactive install "${need[@]}"
   else return 1; fi
 }
-install_tools || echo "Not everything could be installed. Install python3, curl, jq, ffmpeg and fontconfig yourself."
+install_tools || echo "Not everything could be installed. Checks under Setup in the app says what is missing."
 # Docker that is already here is left as it is
 command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || install_docker
 install -d -o $U -g $U /srv/media /srv/media/{shows,movies,decypharr,commercials,commercials/2000s,commercials/2010s}
