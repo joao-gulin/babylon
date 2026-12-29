@@ -11,7 +11,6 @@ mod seerr;
 mod progress;
 mod settings;
 mod system;
-mod timing;
 mod tunarr;
 
 use serde::Serialize;
@@ -648,30 +647,9 @@ fn logins(app: State<App>) -> Answer<HashMap<String, String>> {
         .filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect())
 }
 
-/// `babylon --timing`: {text, tracks, part} comes in, [text, what was done] or null goes out. For scripts/timing.py.
-fn in_time() {
-    let answer = serde_json::from_reader::<_, serde_json::Value>(std::io::stdin()).ok().and_then(|v| {
-        let tracks: Vec<Vec<timing::Line>> = serde_json::from_value(v["tracks"].clone()).ok()?;
-        Some(timing::in_time(v["text"].as_str()?, &tracks, v["part"].as_f64()?))
-    });
-    match answer {
-        Some(a) => println!("{}", serde_json::json!(a)),
-        None => std::process::exit(2),
-    }
-}
-
-/// Tells the scripts where this program is. With its size, so that they do not start an older one, which would open a window.
-fn say_where(root: &std::path::Path) -> Option<()> {
-    let me = std::env::current_exe().ok()?;
-    fs::write(root.join("config/.program"), format!("{} {}", me.metadata().ok()?.len(), me.display())).ok()
-}
-
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--mcp") {
         return mcp::serve();
-    }
-    if std::env::args().nth(1).as_deref() == Some("--timing") {
-        return in_time();
     }
     tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("cover", cover)
@@ -679,7 +657,6 @@ fn main() {
         .setup(|app| {
             let saved = saved_dir(app.handle())?;
             *app.state::<App>().root.lock().unwrap() = settings::find_project(&saved);
-            app.state::<App>().root().ok().and_then(|r| say_where(&r));
             system::cpu_times().map(|t| app.state::<App>().cpu.lock().unwrap().replace(t));
             Ok(())
         })
