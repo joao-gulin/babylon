@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod activity;
 mod catalog;
 mod debrid;
 mod extras;
@@ -154,8 +155,42 @@ fn media_details(app: State<App>, kind: String, id: u64) -> Answer<seerr::Detail
 }
 
 #[tauri::command(async)]
-fn request_media(app: State<App>, kind: String, id: u64, seasons: Vec<u64>) -> Answer<()> {
-    app.seerr()?.request(&kind, id, &seasons)
+fn qualities(app: State<App>, kind: String, id: u64) -> Answer<seerr::Qualities> {
+    let mut q = app.seerr()?.qualities(&kind)?;
+    q.current = app.arr(service_for(&kind))?.find(id)?.and_then(|t| t["qualityProfileId"].as_u64());
+    Ok(q)
+}
+
+fn service_for(kind: &str) -> &'static str {
+    if kind == "tv" { "sonarr" } else { "radarr" }
+}
+
+/// quality: a number from qualities, or null for the standard one
+#[tauri::command(async)]
+fn request_media(app: State<App>, kind: String, id: u64, seasons: Vec<u64>, quality: Option<u64>) -> Answer<()> {
+    let seerr = app.seerr()?;
+    let Some(profile) = quality else { return seerr.request(&kind, id, &seasons, None) };
+    let q = seerr.qualities(&kind)?;
+    if !q.list.iter().any(|(id, _)| *id == profile) {
+        return Err("This quality no longer exists".into());
+    }
+    let arr = app.arr(service_for(&kind))?;
+    let old = arr.set_quality(id, profile)?;
+    seerr.request(&kind, id, &seasons, Some((q.server, profile))).inspect_err(|_| {
+        if let Some(old) = old { let _ = arr.set_quality(id, old); }
+    })
+}
+
+/// What Sonarr or Radarr are doing for one title. since: a time like 2027-01-31T20:00:00.000Z. null: they do not have it yet.
+#[tauri::command(async)]
+fn activity(app: State<App>, service: String, id: Option<u64>, tmdb: Option<u64>, since: String) -> Answer<Option<activity::Activity>> {
+    app.arr(&service)?.activity(id, tmdb, &since)
+}
+
+/// Every title that Sonarr and Radarr are searching for or downloading now
+#[tauri::command(async)]
+fn working(app: State<App>) -> arr::Both<activity::Work> {
+    arr::both(app.arrs(), arr::Arr::working)
 }
 
 #[tauri::command(async)]
@@ -583,7 +618,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             project_info, set_project_dir, catalog, containers, stats, health, host, container_action,
             open_service, run_task, stop_task, timers, timer_action, setup_checks,
-            save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action,
+            save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, qualities, request_media, activity, working, requests, request_action,
             downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel,
             indexers, known_indexers, indexer_form, save_indexer, indexer_action,
             debrids, connect_debrid, disconnect_debrid, extras, extra_action, progress
@@ -597,4 +632,32 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a throwaway Seerr, Sonarr and Radarr (BABYLON_TEST_ROOT has their settings, ports 15055, 18989 and 17878):
+    /// the chosen quality must arrive, also for a show that is there already.
+    #[test]
+    #[ignore]
+    fn throwaway_quality_arrives() {
+        let root = PathBuf::from(std::env::var("BABYLON_TEST_ROOT").unwrap());
+        let seerr = seerr::Seerr::new(&root, "http://localhost:15055").unwrap();
+        for (kind, id, seasons, address) in [("tv", 10283, [vec![1], vec![2]], "http://localhost:18989"), ("movie", 1091, [vec![], vec![]], "http://localhost:17878")] {
+            let arr = arr::Arr::new(&root, service_for(kind), address).unwrap();
+            let has = || arr.find(id).unwrap().map(|t| (t["qualityProfileId"].clone(), t["seasons"].as_array().map(|s| s.iter().filter(|s| s["monitored"] == true).map(|s| s["seasonNumber"].clone()).collect::<Vec<_>>())));
+            for (profile, seasons) in [5, 3].into_iter().zip(seasons) {
+                if kind == "movie" && profile == 3 { continue; }
+                let q = seerr.qualities(kind).unwrap();
+                assert!(q.list.iter().any(|p| p.0 == profile), "{q:?}");
+                println!("{kind}: before {:?}, old quality {:?}", has(), arr.set_quality(id, profile).unwrap());
+                seerr.request(kind, id, &seasons, Some((q.server, profile))).unwrap();
+                for _ in 0..30 { if has().is_some_and(|h| h.0 == profile && h.1.is_none_or(|s| seasons.iter().all(|x| s.iter().any(|y| y == x)))) { break; } thread::sleep(std::time::Duration::from_secs(1)); }
+                println!("{kind}: asked for {profile}, now {:?}", has());
+                assert_eq!(has().unwrap().0, profile);
+            }
+        }
+    }
 }

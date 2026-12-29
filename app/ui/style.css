@@ -103,3 +103,17 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 #steps .later{opacity:.55}#steps .now{border-width:2px;border-color:var(--ink)}#steps form,#steps .body{display:grid;gap:10px;margin-top:10px;justify-items:start}#steps #debridbox{width:100%}
 #steps fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}#steps fieldset small{display:block;color:var(--soft)}#steps .said{white-space:pre-wrap}#steps .said:empty{display:none}
 #next:not([hidden]){display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}
+/* what was asked for */
+.badge.asked{background:#0a7d0a;border-color:#0a7d0a;color:#fff}
+.quality{display:grid;gap:4px;margin-top:12px;justify-items:start}.quality select{max-width:100%}
+/* what Sonarr and Radarr are doing: one colour for each stage, and always the word beside it */
+:root{--searching:#2a78d6;--waiting:#77756e;--downloading:#8250c8;--adding:#0b8a72;--done:#0a7d0a;--problem:#c93030}
+@media(prefers-color-scheme:dark){:root{--searching:#5aa2f5;--waiting:#a3a197;--downloading:#b48cf0;--adding:#35c2a5;--done:#3fbf3f;--problem:#f07a7a}}
+#popups{position:fixed;top:14px;right:14px;z-index:20;display:grid;gap:8px;width:min(340px,calc(100vw - 28px))}#popups:empty{display:none}
+.popup{display:grid;grid-template-columns:1fr auto;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--stage);border-radius:8px;box-shadow:0 4px 16px #0003;overflow:hidden}
+.popup>button{background:none;border:0;border-radius:0;text-align:left;padding:9px 11px;min-width:0}.popup>button:last-child{color:var(--soft);padding:9px 11px;align-self:start}
+.popup b,.popup small{display:block;overflow-wrap:anywhere}.popup small{white-space:pre-line;color:var(--soft)}.stage{color:var(--stage);font-weight:600;font-size:12px}.popup .meter i,.part .meter i{background:var(--stage)}
+.searching{--stage:var(--searching)}.waiting{--stage:var(--waiting)}.downloading{--stage:var(--downloading)}.adding{--stage:var(--adding)}.done{--stage:var(--done)}.problem-stage{--stage:var(--problem)}
+#activity{width:min(720px,94vw)}#activity h2{margin:0}#activity h3{margin:14px 0 6px;font-size:14px}#activity .parts{display:grid;gap:5px;max-height:38vh;overflow:auto}
+.part{display:grid;grid-template-columns:90px 1fr 110px;gap:10px;align-items:center;border-left:4px solid var(--stage);padding:4px 10px;background:var(--page);border-radius:4px}.part>span{text-align:right;color:var(--soft);font-size:12px}
+#activity .log{list-style:none;margin:0;padding:0;max-height:24vh;overflow:auto;font-size:13px;display:grid;gap:4px}#activity .log li{display:grid;grid-template-columns:88px 1fr;gap:8px;overflow-wrap:anywhere}#activity time{color:var(--soft)}#activity .log .warn{color:var(--warn)}#activity .log .bad{color:var(--bad)}#activity .log .good{color:var(--done)}

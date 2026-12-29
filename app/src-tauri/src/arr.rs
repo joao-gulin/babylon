@@ -6,9 +6,9 @@ use std::{collections::HashMap, fs, path::{Path, PathBuf}, thread};
 
 pub struct Arr {
     /// "sonarr" or "radarr"
-    app: &'static str,
-    base: String,
-    key: String,
+    pub(crate) app: &'static str,
+    pub(crate) base: String,
+    pub(crate) key: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -68,7 +68,7 @@ pub struct Both<T> {
     pub problems: Vec<String>,
 }
 
-fn list(v: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn list(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten()
 }
 fn text(v: &Value) -> String {
@@ -128,7 +128,7 @@ fn episodes(records: &[&Value]) -> String {
     }
 }
 
-fn state(r: &Value) -> (&'static str, String) {
+pub(crate) fn state(r: &Value) -> (&'static str, String) {
     let status = r["status"].as_str().unwrap_or("");
     let trouble = matches!(r["trackedDownloadStatus"].as_str(), Some("warning" | "error"));
     let (level, label) = match (r["trackedDownloadState"].as_str().unwrap_or(""), status) {
@@ -166,7 +166,7 @@ impl Arr {
         if self.app == "sonarr" { "Sonarr" } else { "Radarr" }
     }
 
-    fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    pub(crate) fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
         let (code, value) = api(self.name(), method, &format!("{}{path}", self.base), &self.key, body, 30)?;
         self.check(code, value)
     }
@@ -254,6 +254,24 @@ impl Arr {
                 size: stats["sizeOnDisk"].as_f64().or(t["sizeOnDisk"].as_f64()).unwrap_or(0.0),
             })
         }).collect())
+    }
+
+    fn kind(&self) -> &'static str {
+        if self.app == "sonarr" { "series" } else { "movie" }
+    }
+
+    /// A film or show by its TMDB number, as Sonarr or Radarr know it
+    pub fn find(&self, tmdb: u64) -> Result<Option<Value>, String> {
+        Ok(list(&self.call("GET", &format!("/{}", self.kind()), None)?).find(|t| t["tmdbId"].as_u64() == Some(tmdb)).cloned())
+    }
+
+    /// Change the quality of a title that is already there: Seerr does not do that. Gives back the old one.
+    pub fn set_quality(&self, tmdb: u64, profile: u64) -> Result<Option<u64>, String> {
+        let Some(mut t) = self.find(tmdb)? else { return Ok(None) };
+        let old = t["qualityProfileId"].as_u64().ok_or("Its quality could not be read")?;
+        if old == profile { return Ok(None); }
+        t["qualityProfileId"] = profile.into();
+        self.call("PUT", &format!("/{}/{}", self.kind(), t["id"]), Some(t)).map(|_| Some(old))
     }
 
     /// Look again for what is missing of one title

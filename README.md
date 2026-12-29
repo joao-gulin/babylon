@@ -171,9 +171,10 @@ Closing the app also stops running tasks, but not the servers or the timers.
 ### Library: asking for a show or film
 ![The Library page](docs/images/library.png)
 
-- **Discover** shows what is popular and what comes out soon, or searches for a title. Labels on the posters say what you already have or asked for.
-- Open a title and press **Request**. For a show, choose the seasons.
+- **Discover** shows what is popular and what comes out soon, or searches for a title. Labels on the posters say what you already have. Green ones are what you asked for.
+- Open a title and press **Request**. For a show, choose the seasons. **Video quality** lists the quality profiles of Sonarr and Radarr, and *Standard* is the one set in Seerr. They keep one quality for each title, so choosing another for a show you already have changes the whole show.
 - It is then searched for, added to your debrid service, and shown in Jellyfin. A film that is not out yet stays on the list until it is.
+- **Popups** in the top right corner show what Sonarr and Radarr are doing now: blue is searching, purple downloading, turquoise adding to the library, green done, grey waiting and red a problem. Click one, or press **Follow** on a title, to see every season: which sites are searched, how many releases are compared, which one was chosen, and what went wrong.
 - **Requests** lists all requests and where they are. You can approve, decline, try again or delete one. Deleting removes only the request, never files.
 
 - **Downloads** shows what Sonarr and Radarr are fetching, how far it is, and why something is stuck. *Try another* deletes a download, blocks that release and looks for a different one. *Remove* deletes the download only; the title stays wanted, so it can be found again later. Both ask first. A download that has received nothing for 15 minutes is marked, because often nobody shares that release any more.

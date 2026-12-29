@@ -109,7 +109,9 @@
 <dialog id="editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="editcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
 <dialog id="ask"><p></p><form method="dialog"><button value="">Cancel</button><button value="yes" class="primary">Continue</button></form></dialog>
 <dialog id="indexer"><form><h2></h2><p class="muted"></p><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="indexercancel">Cancel</button><button type="button" id="indexerforce" hidden>Save anyway</button><button class="primary">Test and save</button></footer></form></dialog>
+<dialog id="activity"><h2></h2><p class="now" role="status"></p><div class="parts"></div><h3>What happened</h3><ol class="log"></ol><p class="problem" role="alert"></p><footer><button value="close">Close</button></footer></dialog>
 <dialog id="program"><h2></h2><p class="muted"></p><p class="about"></p><footer><button value="close">Close</button><button class="primary">Watch channel</button></footer></dialog>
+<div id="popups" role="status" aria-label="What Sonarr and Radarr are doing"></div>
 <div id="tip" role="tooltip" hidden></div>
 <script src="app.js"></script>
 <script src="logs.js"></script>
@@ -117,6 +119,7 @@
 <script src="guide.js"></script>
 <script src="indexers.js"></script>
 <script src="media.js"></script>
+<script src="activity.js"></script>
 <script src="extras.js"></script>
 <script src="first.js"></script>
 <script src="start.js"></script>

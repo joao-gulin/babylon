@@ -10,9 +10,12 @@ function art(item, extra) {
   if (item?.cover) box.append(el('img', { src: `cover://localhost/${item.cover}`, alt: '', loading: 'lazy', onerror: e => e.target.remove() }));
   // The size is part of TMDB's address
   if (item?.poster) box.append(el('img', { src: `https://image.tmdb.org/t/p/w342${item.poster}`, alt: '', loading: 'lazy', onerror: e => e.target.remove() }));
-  if (extra) box.append(el('span', { className: 'badge', textContent: extra }));
+  if (extra) box.append(badge(extra));
   return box;
 }
+// What was asked for is green
+const ASKED = ['Requested', HERE[2], HERE[3]];
+const badge = text => el('span', { className: 'badge' + (ASKED.includes(text) ? ' asked' : ''), textContent: text });
 const press = (box, key, value) => { for (const b of $(box).children) b.setAttribute('aria-pressed', b.dataset[key] === value); };
 
 function openMedia() { if (tab === 'discover') { if (!found.page) discover(); } else if (tab === 'requests') loadRequests(); else if (tab === 'downloads') loadDownloads(); else loadTitles(); }
@@ -59,7 +62,8 @@ async function openTitle(i, extra) {
   if (d.dataset.key !== key) return;
   const x = r.item, facts = [x.kind === 'tv' ? 'Show' : 'Film', x.year, r.runtime && `${r.runtime} min`, x.rating && `${x.rating.toFixed(1)} of 10`, r.genres.join(', ')].filter(Boolean).join(' · ');
   draw(x, [el('div', { className: 'muted', textContent: facts }), // Seerr looks only once a night, so what Sonarr and Radarr say goes first
-    ...(HERE[x.status] && !extra ? [el('p', {}, el('span', { className: 'badge', textContent: HERE[x.status] }))] : [])]);
+    ...(HERE[x.status] && !extra ? [el('p', {}, badge(HERE[x.status]))] : [])]);
+  if (HERE[x.status] && x.status !== 2 && !extra) box.lastChild.append(followButton(x));
   const free = s => s.status === 1 || s.status === 7, boxes = [];
   if (x.kind === 'tv') {
     const count = () => { const n = boxes.filter(b => b.checked).length; ask.disabled = !n; ask.textContent = n ? `Request ${n} season${n > 1 ? 's' : ''}` : 'Choose seasons'; };
@@ -70,15 +74,29 @@ async function openTitle(i, extra) {
     })));
     ask.hidden = !boxes.length; count();
   } else { ask.hidden = !free(x); ask.disabled = false; ask.textContent = 'Request film'; }
+  let quality = null;
   ask.onclick = async () => {
     ask.disabled = true; problem.textContent = '';
     try {
-      await invoke('request_media', { kind: x.kind, id: x.id, seasons: boxes.filter(b => b.checked).map(b => Number(b.value)) });
+      await invoke('request_media', { kind: x.kind, id: x.id, seasons: boxes.filter(b => b.checked).map(b => Number(b.value)), quality: quality?.value() ?? null });
       const old = document.querySelector(`#posters [data-key="${key}"] .art`);
-      if (old && !old.querySelector('.badge')) old.append(el('span', { className: 'badge', textContent: 'Requested' }));
-      if (d.dataset.key === key) { ask.hidden = true; box.lastChild.append(el('p', {}, el('span', { className: 'dot good', textContent: 'Requested. Follow it under Requests.' }))); }
+      if (old) { old.querySelector('.badge')?.remove(); old.append(badge('Requested')); }
+      if (d.dataset.key === key) { d.close(); openActivity({ app: x.kind === 'tv' ? 'sonarr' : 'radarr', tmdb: x.id, title: x.title }); }
     } catch (e) { if (d.dataset.key === key) { problem.textContent = e; ask.disabled = false; } }
   };
+  if (ask.hidden) return;
+  quality = await qualityChoice(x);
+  if (quality && d.dataset.key === key) box.lastChild.append(quality.box);
+}
+// The quality profiles of Sonarr and Radarr. Without an answer the request works as before.
+const MEANS = { Any: 'whatever is found first', SD: 'DVD quality', 'HD-720p': 'small files', 'HD-1080p': 'Full HD', 'Ultra-HD': '4K, very large files', 'HD - 720p/1080p': 'the best HD that is found' };
+async function qualityChoice(x) {
+  let q; try { q = await invoke('qualities', { kind: x.kind, id: x.id }); } catch { return null; }
+  if (!q.list.length) return null;
+  const name = id => q.list.find(p => p[0] === id)?.[1], now = q.current ?? q.standard, note = el('small', { className: 'muted' });
+  const s = el('select', {}, el('option', { value: '', textContent: `${q.current == null ? 'Standard' : 'As it is now'}${name(now) ? ` (${name(now)})` : ''}` }), ...q.list.filter(p => p[0] !== now).map(([id, n]) => el('option', { value: id, textContent: MEANS[n] ? `${n}: ${MEANS[n]}` : n })));
+  s.onchange = () => { note.textContent = s.value && q.current != null ? `${x.kind === 'tv' ? 'Sonarr' : 'Radarr'} already has this title. The new quality counts for ${x.kind === 'tv' ? 'the whole show, and seasons you have may be downloaded again' : 'the film'}.` : ''; };
+  return { box: el('label', { className: 'quality' }, el('span', { textContent: 'Video quality' }), s, note), value: () => s.value ? Number(s.value) : null };
 }
 $('#titleclose').onclick = () => $('#title').close();
 $('#title').addEventListener('close', () => { $('#title').dataset.key = ''; });
@@ -91,7 +109,7 @@ function progress(r) {
   if (r.media_status === 7) return ['', 'Deleted from the library'];
   if (r.media_status === 5) return ['good', 'In your library'];
   if (r.media_status === 4) return ['warn', 'Partly here'];
-  return ['', 'Approved, on its way'];
+  return ['good', 'Requested, on its way'];
 }
 async function loadRequests(next = {}) {
   const more = next.more, mine = ++turn.requests;
@@ -119,6 +137,7 @@ function requestRow(r) {
   };
   if (r.status === 1) { act('Approve', 'approve'); act('Decline', 'decline', `Decline the request for ${name}?`); }
   if (r.status === 4) act('Try again', 'retry');
+  if (r.item && r.status === 2) row.append(followButton(r.item));
   act('Delete', 'delete', `Delete the request for ${name}? This removes only the request. Files, and the title in Sonarr or Radarr, stay.`);
   const when = r.created ? new Date(r.created).toLocaleDateString() : '';
   return el('div', { className: 'request' }, art(r.item), el('div', {}, el('b', { textContent: name }), r.item?.year ? ` (${r.item.year})` : '',
@@ -163,6 +182,7 @@ function downloadRow(d) {
     } });
     b.setAttribute('aria-label', `${label}: ${name}`); b.dataset.key = d.app + d.id + action; row.append(b);
   };
+  if (d.media) row.append(followButton({ app: d.app, id: d.media, title: d.title }));
   act('Try another', 'replace', `Delete this download of ${name}, never use this release again, and look for another one?`);
   act('Remove', 'remove', `Stop and delete this download of ${name}? What is already in your library stays. The title stays wanted, so it can be found again later.`);
   const done = d.size && d.left != null ? 1 - d.left / d.size : null, text = el('div', {}, el('b', { textContent: d.title }), el('small', { textContent: [d.part, d.release !== d.title && d.release].filter(Boolean).join(' · ') }));
@@ -213,15 +233,16 @@ function drawTitles() {
 }
 // What Sonarr or Radarr know, under the description
 function ownedPart(t) {
-  const lost = t.want - t.have, box = el('p', {}, [OWN[t.state] || 'In your library', t.app === 'sonarr' && `${t.have} of ${t.want} episodes`, t.size > 0 && size(t.size)].filter(Boolean).join(' · ') + ' ');
+  const lost = t.want - t.have, box = el('p', { className: 'row' }, [OWN[t.state] || 'In your library', t.app === 'sonarr' && `${t.have} of ${t.want} episodes`, t.size > 0 && size(t.size)].filter(Boolean).join(' · ') + ' ');
   if (t.state === 'missing' || t.state === 'partly') {
     const said = el('span', { className: 'muted' });
     const b = el('button', { textContent: t.app === 'sonarr' ? `Search for ${lost} missing episode${lost > 1 ? 's' : ''}` : 'Search again', onclick: async () => {
       b.disabled = true; said.textContent = '';
-      try { await invoke('search_missing', { service: t.app, id: t.id }); said.textContent = ' Searching. What is found appears under Downloads.'; } catch (e) { said.textContent = ' ' + e; b.disabled = false; }
+      try { await invoke('search_missing', { service: t.app, id: t.id }); said.textContent = ' Searching.'; $('#title').close(); openActivity(t); } catch (e) { said.textContent = ' ' + e; b.disabled = false; }
     } });
     box.append(b, said);
   }
+  box.append(followButton(t));
   return box;
 }
 $('#titlefilter').oninput = drawTitles; $('#titlekind').onchange = drawTitles;

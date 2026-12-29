@@ -39,6 +39,17 @@ pub struct Season {
     pub status: u64,
 }
 
+/// The video qualities to choose from. They are Sonarr's and Radarr's quality profiles.
+#[derive(Serialize, Debug)]
+pub struct Qualities {
+    pub server: u64,
+    /// What Seerr takes when nothing is chosen
+    pub standard: u64,
+    pub list: Vec<(u64, String)>,
+    /// What the title has now, when Sonarr or Radarr know it
+    pub current: Option<u64>,
+}
+
 #[derive(Serialize)]
 pub struct Details {
     pub item: Item,
@@ -153,13 +164,32 @@ impl Seerr {
         })
     }
 
-    pub fn request(&self, k: &str, id: u64, seasons: &[u64]) -> Result<(), String> {
+    pub fn qualities(&self, k: &str) -> Result<Qualities, String> {
+        let app = if kind(k)? == "tv" { "sonarr" } else { "radarr" };
+        let all = self.call("GET", &format!("/service/{app}"), None)?;
+        let s = all.as_array().into_iter().flatten().find(|s| s["isDefault"] == true && s["is4k"] != true).ok_or(format!("Seerr has no standard {app}"))?;
+        let server = s["id"].as_u64().ok_or("Seerr gave no number for its server")?;
+        let v = self.call("GET", &format!("/service/{app}/{server}"), None)?;
+        Ok(Qualities {
+            server, standard: s["activeProfileId"].as_u64().unwrap_or(0), current: None,
+            list: v["profiles"].as_array().into_iter().flatten().filter_map(|p| Some((p["id"].as_u64()?, p["name"].as_str()?.to_string()))).collect(),
+        })
+    }
+
+    /// quality: a server and one of its profiles, or None for Seerr's own choice
+    pub fn request(&self, k: &str, id: u64, seasons: &[u64], quality: Option<(u64, u64)>) -> Result<(), String> {
         let mut body = json!({ "mediaType": kind(k)?, "mediaId": id });
         if k == "tv" {
             if seasons.is_empty() {
                 return Err("Choose at least one season".into());
             }
             body["seasons"] = json!(seasons);
+        }
+        if let Some((server, profile)) = quality {
+            body["serverId"] = server.into();
+            body["profileId"] = profile.into();
+            // Seerr compares this with the server, and takes another server when it is missing
+            body["is4k"] = false.into();
         }
         self.call("POST", "/request", Some(body)).map(|_| ())
     }
@@ -215,7 +245,7 @@ mod tests {
     #[test]
     fn a_show_is_requested_with_its_seasons() {
         let (s, heard) = pretend(201, "{}");
-        s.request("tv", 1396, &[1, 3]).unwrap();
+        s.request("tv", 1396, &[1, 3], None).unwrap();
         let sent = heard.recv().unwrap();
         assert!(sent.starts_with("POST /api/v1/request HTTP/1.0\r\n") && sent.contains("X-Api-Key: secret-key\r\n"), "{sent}");
         let body: Value = serde_json::from_str(sent.split_once("\r\n\r\n").unwrap().1).unwrap();
@@ -225,17 +255,17 @@ mod tests {
     #[test]
     fn refusals_are_told() {
         let (s, _heard) = pretend(409, r#"{"message":"Request for this media already exists."}"#);
-        let e = s.request("movie", 19, &[]).unwrap_err();
+        let e = s.request("movie", 19, &[], None).unwrap_err();
         assert!(e.contains("already exists") && !e.contains("secret-key"), "{e}");
         let (s, _heard) = pretend(202, r#"{"message":"No seasons available to request"}"#);
-        assert!(s.request("tv", 1, &[1]).is_err());
+        assert!(s.request("tv", 1, &[1], None).is_err());
     }
 
     #[test]
     fn wrong_input_sends_nothing() {
         let s = Seerr { base: "http://127.0.0.1:1".into(), key: "k".into() };
-        assert!(s.request("tv", 1, &[]).unwrap_err().contains("season"));
-        assert!(s.request("../user", 1, &[]).unwrap_err().contains("Unknown kind"));
+        assert!(s.request("tv", 1, &[], None).unwrap_err().contains("season"));
+        assert!(s.request("../user", 1, &[], None).unwrap_err().contains("Unknown kind"));
         assert!(s.request_action(1, "../../settings").unwrap_err().contains("Unknown action"));
         assert!(s.requests("x&take=9999", 0).err().unwrap().contains("Unknown filter"));
     }
