@@ -1,0 +1,39 @@
+# A tag such as v0.2.0 runs the tests, builds the packages and puts them in a draft release. Read it, then publish it by hand.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  packages:
+    needs: tests
+    runs-on: ubuntu-22.04 # an older system, so that the packages also run on older ones
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag is the version of the app
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version app/src-tauri/tauri.conf.json)"
+      - run: sudo apt-get update && sudo apt-get install -y build-essential libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev libfuse2 rpm xdg-utils
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npx --yes @tauri-apps/cli@2 build
+        working-directory: app
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          find app/src-tauri/target/release/bundle -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          cd out && test "$(ls | wc -l)" = 3 && sha256sum ./* > SHA256SUMS && cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Babylon ${GITHUB_REF_NAME#v}" ./*

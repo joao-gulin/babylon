@@ -8,7 +8,7 @@ live logs, and a builder for real TV channels with schedules, ad breaks, bumps a
 
 The name comes from Jorge Luis Borges' story *The Library of Babel*, a library that holds every possible book, and from the city its tower stood in.
 
-> **Status: early (0.1).** It runs one real installation, on Arch Linux with AMD and NVIDIA graphics. The first-time setup and the transfer of existing servers
+> **Status: early (0.2).** It runs one real installation, on Arch Linux with AMD and NVIDIA graphics. The first-time setup and the transfer of existing servers
 > were tested in an isolated Docker, but **not yet on a separate clean computer**. If you try it, please open an issue and say how it went.
 
 ![The dashboard](docs/images/dashboard.png)
@@ -96,8 +96,10 @@ Put it where it can stay: the servers keep their settings in this folder.
     git clone https://github.com/joao-gulin/babylon.git
     cd babylon
 
-### 2. Build the app
-There are no ready-made packages yet. You need a current stable [Rust](https://rustup.rs) (tested with 1.101) and the libraries that Tauri uses:
+### 2. Get the app
+**Ready-made:** take the `.deb` (Debian, Ubuntu), `.rpm` (Fedora) or `.AppImage` from the [latest release](https://github.com/joao-gulin/babylon/releases/latest), for computers with an Intel or AMD processor (x86-64). You still need the project folder from step 1: at the first start, type it under **Setup**. When you update one, update the other.
+
+**Or build it yourself.** You need a current stable [Rust](https://rustup.rs) (tested with 1.101) and the libraries that Tauri uses:
 
     # Arch
     sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg
