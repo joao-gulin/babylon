@@ -2,6 +2,7 @@
 
 Babylon can be an MCP server: Claude, or another assistant that speaks the Model Context Protocol, can then look at your TV station and use it. For example:
 
+- "I just installed Babylon. What do I do next?"
 - "Why is that film not here yet?"
 - "Make a channel with 90s action films on number 12."
 - "What is on tonight, and is anything broken?"
@@ -20,6 +21,7 @@ It uses the project folder you chose in the app. `BABYLON_HOME` chooses another.
 
 | Area | Tools |
 |---|---|
+| Start | `setup_progress`: which steps of the setup are done, what comes next and how. It works before anything is installed |
 | Look | `status`, `logs`, `timers`, `whats_on`, `see_channel`, `downloads` |
 | Library | `my_library`, `title_files`, `subtitles`, `discover`, `title_details`, `request_title`, `title_progress`, `search_again` |
 | Channels | `channels`, `channel_options`, `check_channels`, `needs_attention`, `holidays`, `change_holiday`, `try_channel`, `save_channel`, `stop_channel` |

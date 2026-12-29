@@ -26,6 +26,7 @@ import urllib.error, urllib.request, xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import checkup, programme, repeats, seasons
+from h264 import h264
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CHANNELS = os.environ.get('CHANNELS_DIR', ROOT + '/channels')
@@ -1398,7 +1399,7 @@ def draw(c, kind, seconds, lines):
         sound = ['-stream_loop', '-1', '-i', file('music')] if look['music'] else ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
         part = f'{out}.part'
         r = subprocess.run(['ffmpeg', '-v', 'error', '-y', *picture, *sound, '-map', '0:v', '-map', '1:a', '-vf', chain,
-                            '-af', f'afade=t=in:d=0.3,afade=t=out:st={seconds - 0.8}:d=0.8', '-t', str(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
+                            '-af', f'afade=t=in:d=0.3,afade=t=out:st={seconds - 0.8}:d=0.8', '-t', str(seconds), *h264(19, '8M'),
                             '-threads', '2', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', part],
                            cwd=tmp, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         if r.returncode:

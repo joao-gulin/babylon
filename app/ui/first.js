@@ -7,7 +7,7 @@ const task = id => catalog.tasks.find(t => t.id === id);
 const some = n => n === null || n > 0;
 const STEPS = [
   { id: 'computer', name: 'Prepare this computer', done: p => p.computer, body: () => [
-    el('p', { textContent: 'Installs Docker if you do not have it, and makes the folder /srv/media for films and shows. It asks for your password. Your account gets access to Docker, which equals administrator access.' }),
+    el('p', { textContent: 'Installs Docker and a few small programs if you do not have them, and makes the folder /srv/media for films and shows. It asks for your password. Your account gets access to Docker, which equals administrator access.' }),
     el('button', { className: 'primary', textContent: 'Prepare', onclick: () => runTask(task('root'), {}, true) })] },
   { id: 'debrid', name: 'Connect a debrid service', done: p => p.debrid, body: () => [$('#debridbox')], open: () => loadDebrids() },
   { id: 'servers', name: 'Install the servers', done: p => p.servers, body: () => [serversForm()] },
@@ -26,7 +26,7 @@ function serversForm() {
   const list = el('fieldset', {}, el('p', { className: 'muted', textContent: 'Looking for servers you already have…' })), said = el('small', { className: 'said' }), send = el('button', { className: 'primary', textContent: 'Install', disabled: true });
   const user = el('input', { name: 'username', autocomplete: 'off' }), password = el('input', { name: 'password', type: 'password', autocomplete: 'off' });
   const login = el('fieldset', { hidden: true }, el('p', { textContent: 'Your Jellyfin administrator. The login is checked before anything changes.' }), el('label', {}, 'User name ', user), el('label', {}, 'Password ', password));
-  const form = el('form', {}, el('p', { textContent: 'Babylon installs Jellyfin, Tunarr, Seerr, Sonarr, Radarr, Prowlarr and Decypharr, and connects them. The download is several GB.' }), list, login, send, said);
+  const form = el('form', {}, el('p', { textContent: 'Babylon installs Jellyfin, Tunarr, Seerr, Sonarr, Radarr, Prowlarr and Decypharr, and connects them. The download is several GB, so this can take from 5 minutes to half an hour. If it stops halfway, press Install again.' }), list, login, send, said);
   const picked = () => [...list.querySelectorAll('input:checked')];
   const change = () => { const j = picked().some(i => i.dataset.service === 'jellyfin'); login.hidden = !j; user.required = j; };
   invoke('extra_action', { what: 'containers', action: 'find', values: {} }).then(t => {
@@ -76,6 +76,6 @@ async function loadSteps(first) {
   if (STEPS.every(s => s.done(p))) {
     // A server that is down hides nothing, but does not finish the guide either
     if ([p.indexers, p.ready, p.channels].includes(null)) { shownStep = null; drawSteps(null); if (view === 'first') go('dashboard'); return; }
-    const was = shownStep; finishSteps(); if (was) ask('Everything is ready. You now see all parts of Babylon.'); return; }
-  const open = drawSteps(p); if (first || !open.has(view)) { view = 'first'; if (!first) go('first'); }
+    $('#touroffer').hidden = !shownStep; finishSteps(); return; }
+  const open = drawSteps(p); if (first && !p.servers) welcome(); if (first || !open.has(view)) { view = 'first'; if (!first) go('first'); }
 }

@@ -6,15 +6,35 @@ pub fn is_project(dir: &Path) -> bool {
     dir.join("compose.yaml").is_file() && dir.join("catalog.json").is_file()
 }
 
-/// BABYLON_HOME, then the saved folder, then the folders above the program and the current folder.
+/// A folder as people type or paste it: spaces or quotes around it, and ~ for the home folder
+pub fn typed_dir(text: &str, home: Option<&Path>) -> PathBuf {
+    let t = text.trim().trim_matches(['"', '\'']).trim();
+    match (t.strip_prefix('~'), home) {
+        (Some(rest), Some(h)) if rest.is_empty() || rest.starts_with('/') => h.join(rest.trim_start_matches('/')),
+        _ => PathBuf::from(t),
+    }
+}
+
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// BABYLON_HOME, then the saved folder, then the folders above the program and the current folder, then ~/babylon, where the README puts it.
 pub fn find_project(saved: &Path) -> Option<PathBuf> {
     let env = std::env::var_os("BABYLON_HOME").map(PathBuf::from);
     let saved = fs::read_to_string(saved).ok().map(|s| PathBuf::from(s.trim()));
+    candidates(env, saved, home()).into_iter().find(|d| is_project(d)).and_then(|d| d.canonicalize().ok())
+}
+
+fn candidates(env: Option<PathBuf>, saved: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
+    // A chosen folder may be on a disk that is not there now. An old copy in ~/babylon must not take its place.
+    let usual = home.filter(|_| saved.is_none()).map(|h| h.join("babylon"));
     let mut candidates: Vec<PathBuf> = env.into_iter().chain(saved).collect();
     for start in [std::env::current_dir().ok(), std::env::current_exe().ok()].into_iter().flatten() {
         candidates.extend(start.ancestors().map(Path::to_path_buf));
     }
-    candidates.into_iter().find(|d| is_project(d)).and_then(|d| d.canonicalize().ok())
+    candidates.extend(usual);
+    candidates
 }
 
 pub const KEYS: [&str; 10] = ["TORBOX_API_KEY", "REALDEBRID_API_KEY", "ALLDEBRID_API_KEY", "PREMIUMIZE_API_KEY", "DEBRIDLINK_API_KEY", "TZ", "PUID", "PGID", "RENDER_DEVICE", "RENDER_GID"];
@@ -61,6 +81,18 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_are_understood_as_people_type_them() {
+        let d = |t: &str| typed_dir(t, Some(Path::new("/home/me"))).to_string_lossy().into_owned();
+        assert_eq!([d(" /srv/tv "), d("~/babylon"), d("~"), d("'~/my tv'"), d("~other/x")], ["/srv/tv", "/home/me/babylon", "/home/me/", "/home/me/my tv", "~other/x"]);
+    }
+
+    #[test]
+    fn a_missing_folder_is_not_replaced_by_the_usual_one() {
+        let usual = |saved: Option<&str>| candidates(None, saved.map(PathBuf::from), Some("/home/me".into())).contains(&PathBuf::from("/home/me/babylon"));
+        assert_eq!((usual(None), usual(Some("/mnt/disk/babylon"))), (true, false));
+    }
 
     #[test]
     fn clear_keeps_other_lines() {

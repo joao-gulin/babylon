@@ -7,9 +7,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 def read(p):
     try: return open(p).read().strip()
     except OSError: return ''
+def vendor(device): return read(f'/sys/class/drm/{os.path.basename(device)}/device/vendor')
 def chips():
     """Graphics devices, NVIDIA last: this is the one Jellyfin and Tunarr use through VA-API"""
-    return sorted(glob.glob('/dev/dri/renderD*'), key=lambda d: (read(f'/sys/class/drm/{os.path.basename(d)}/device/vendor') == '0x10de', d))
+    return sorted(glob.glob('/dev/dri/renderD*'), key=lambda d: (vendor(d) == '0x10de', d))
+def try_encoding(device):
+    """One second of a test picture in Tunarr's container, the way the channels will be encoded. An NVIDIA card does that in another way; setup-nvidia.py tries it."""
+    if vendor(device) == '0x10de': return 'The NVIDIA card is set up in a later step'
+    r = subprocess.run(['docker', 'exec', 'tv-tunarr', 'timeout', '-k', '5', '60', 'ffmpeg', '-v', 'error', '-vaapi_device', device, '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:d=1', '-vf', 'format=nv12,hwupload', '-c:v', 'h264_vaapi', '-f', 'null', '-'], capture_output=True, text=True)
+    return f'Encoding on {device} works' if r.returncode == 0 else f'WARNING: {device} cannot encode video, so channels may not play. If this computer has another graphics device, choose it under Setup and run "Configure the services" again.\n{r.stderr[-400:]}'
 def zone(link='/etc/localtime'):
     p = os.path.realpath(link); return p.split('/zoneinfo/', 1)[1] if '/zoneinfo/' in p else read('/etc/timezone') or 'UTC'
 

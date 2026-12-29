@@ -2,6 +2,7 @@
 """Tunarr setup: transcoding, Jellyfin source, local commercials source; then the Jellyfin tuner and guide."""
 ROOT=__import__('os').path.dirname(__import__('os').path.dirname(__import__('os').path.realpath(__file__)))
 import json, time, urllib.request, urllib.parse
+import prepare
 T='http://localhost:8000/api'; J='http://localhost:8096'
 lg=json.load(open(ROOT+'/config/logins.json'))
 def req(m,u,b=None,h={}):
@@ -13,8 +14,12 @@ def req(m,u,b=None,h={}):
 t=lambda m,p,b=None: req(m,T+p,b)
 j=lambda m,p,b=None: req(m,J+p,b,{'Authorization':f'MediaBrowser Token="{lg["jellyfin_api_key"]}"'})
 c=t('GET','/transcode_configs')[0]
-c.update(name='TV 1080p AMD',hardwareAccelerationMode='vaapi',vaapiDriver='radeonsi',vaapiDevice=(lambda d:next((l.split('=',1)[1].strip() for l in open(ROOT+'/.env') if l.startswith('RENDER_DEVICE=')),d))('/dev/dri/renderD129'),videoBitRate=6000,videoBufferSize=12000,normalizeFrameRate=True,audioLoudnormConfig=None,fillerAudioVolumePercent=60)
+device=next((l.split('=',1)[1].strip() for l in open(ROOT+'/.env') if l.startswith('RENDER_DEVICE=')),'/dev/dri/renderD129')
+if not c['name'].startswith('TV 1080p'): c['name']='TV 1080p'   # a name that is there stays: channels are tied to it
+# "system": the driver that fits the chip is found by itself
+c.update(hardwareAccelerationMode='vaapi',vaapiDriver='system',vaapiDevice=device,videoBitRate=6000,videoBufferSize=12000,normalizeFrameRate=True,audioLoudnormConfig=None,fillerAudioVolumePercent=60)
 t('PUT','/transcode_configs/'+c['id'],c)
+print(prepare.try_encoding(device),flush=True)
 x=t('GET','/xmltv-settings'); x['programmingHours']=48; t('PUT','/xmltv-settings',x)
 have={s['name'] for s in t('GET','/media-sources')}
 if 'Jellyfin' not in have: t('POST','/media-sources',{'type':'jellyfin','name':'Jellyfin','uri':'http://jellyfin:8096','accessToken':lg['jellyfin_api_key'],'userId':lg['user_id'],'username':lg['jellyfin_user'],'pathReplacements':[]})
