@@ -1,0 +1,279 @@
+<p align="center"><img src="app/src-tauri/icons/128x128.png" width="96" alt=""></p>
+<h1 align="center">Babylon</h1>
+<p align="center">A desktop app for running your own TV station at home.<br>Every show and film you have, on channels you design.</p>
+
+Babylon is a **Linux desktop app**, written in Rust with [Tauri](https://tauri.app). It installs, watches and controls a set of
+well-known open source servers that run in Docker on your computer, and adds what they lack: one place to see everything,
+live logs, and a builder for real TV channels with schedules, ad breaks, bumps and "tonight" cards.
+
+The name comes from Jorge Luis Borges' story *The Library of Babel*, a library that holds every possible book, and from the city its tower stood in.
+
+> **Status: early (0.1).** It runs one real installation, on Arch Linux with AMD and NVIDIA graphics. The first-time setup has **not** been
+> tested on a clean computer yet. If you try it, please open an issue and say how it went.
+
+![The dashboard](docs/images/dashboard.png)
+
+## Contents
+- [What the app does](#what-the-app-does)
+- [How it fits together](#how-it-fits-together)
+- [What you need](#what-you-need)
+- [Install](#install)
+- [First-time setup](#first-time-setup)
+- [Using the app](#using-the-app)
+- [Your first channel](#your-first-channel)
+- [Watch on a TV](#watch-on-a-tv)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Backups, updates, uninstall](#backups-updates-uninstall)
+- [Settings](#settings)
+- [Security](#security)
+- [For developers](#for-developers)
+- [Legal and licence](#legal-and-licence)
+
+## What the app does
+
+| Page | What you do there |
+|---|---|
+| **Dashboard** | See processor and memory use of every container, heat, disk, battery, graphics card, and how many people are watching. Start, stop and restart containers |
+| **Channels** | Design TV channels: which shows or films, how often, when the breaks come and what fills them |
+| **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |
+| **Tasks** | Run the included scripts with a button and read their output: backup, health check, adding shows, preparing commercials |
+| **Automation** | Turn the nightly and weekly jobs on or off, and see when they last ran |
+| **Setup** | Check what is missing, enter your settings, configure the servers, look up the passwords |
+| **Pages** | Open Jellyfin, Tunarr, Seerr, Sonarr, Radarr, Prowlarr and Decypharr, each in its own app window |
+
+## How it fits together
+
+    You ask for a film          Seerr
+                                  |
+    It is searched for          Sonarr (shows), Radarr (films)  <-  Prowlarr (indexers)
+                                  |                                   ^ FlareSolverr or Trawl
+    It is added to TorBox       Decypharr
+                                  |
+    It appears as a file        /srv/media  (rclone shows your TorBox files here)
+                                  |
+    It joins your library       Jellyfin  ------------------->  phones, TVs, browsers
+                                  |
+    It goes on a channel        Tunarr  <-  Babylon's channel builder
+                                  |
+    You watch TV                Jellyfin Live TV, or any IPTV app
+
+| Server | Job | Address |
+|---|---|---|
+| [Jellyfin](https://jellyfin.org) | Library and player | `http://localhost:8096` |
+| [Tunarr](https://tunarr.com) | TV channels and the guide | `http://localhost:8000` |
+| [Seerr](https://github.com/seerr-team/seerr) | Requests | `http://localhost:5055` |
+| [Sonarr](https://sonarr.tv) / [Radarr](https://radarr.video) | Find shows / films | `http://localhost:8989` / `:7878` |
+| [Prowlarr](https://prowlarr.com) | Indexers for both | `http://localhost:9696` |
+| [Decypharr](https://github.com/sirrobot01/decypharr) | Sends downloads to TorBox | `http://localhost:8282` |
+| [rclone](https://rclone.org) | Shows TorBox as a folder | no page |
+| [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), [Trawl](https://github.com/germondai/trawl) | Pass Cloudflare checks for Prowlarr | no page |
+
+The app is only the control panel. The servers keep running when you close it.
+
+## What you need
+- **Linux with systemd**, on a 64-bit Intel or AMD processor
+- **Docker** with the **Compose** plugin
+- **A graphics chip that can encode video.** Check that `ls /dev/dri` lists a `renderD...` file. Almost every Intel or AMD chip from the last ten years works. An NVIDIA card is optional
+- **A [TorBox](https://torbox.app) account**, and its API key
+- **Python 3, `curl`, `jq`, `ffmpeg` and `fontconfig`** for the scripts, and `ufw` if you want the setup to open the firewall
+- About 8 GB of memory (16 GB is comfortable), and 10 GB of disk space for the servers and their settings. Films stay at TorBox
+
+On Arch:
+
+    sudo pacman -S docker docker-compose python curl jq ffmpeg fontconfig ufw
+
+On Debian and Ubuntu, install Docker from [docker.com](https://docs.docker.com/engine/install/), then:
+
+    sudo apt install python3 curl jq ffmpeg fontconfig ufw
+
+## Install
+
+### 1. Get the project
+Put it where it can stay: the servers keep their settings in this folder.
+
+    git clone https://github.com/OWNER/babylon.git
+    cd babylon
+
+### 2. Build the app
+There are no ready-made packages yet. You need a current stable [Rust](https://rustup.rs) (tested with 1.101) and the libraries that Tauri uses:
+
+    # Arch
+    sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg
+    # Debian, Ubuntu
+    sudo apt install build-essential libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev
+
+Then build and start it:
+
+    cd app/src-tauri
+    cargo build --release --features tauri/custom-protocol
+    ./target/release/babylon
+
+The app looks for the project in the folder it was started from and the ones above it. If it finds none, type the folder under **Setup**.
+
+To make a .deb, .rpm or AppImage, you also need Node.js: `cd app && npx @tauri-apps/cli@2 build`.
+
+## First-time setup
+Open **Setup** in the app and work from top to bottom. The checks at the top turn green as you go.
+
+1. **Settings.** Enter your TorBox API key (torbox.app, Settings), your [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), and choose the graphics device. Press Save.
+2. **System setup.** This makes `/srv/media`, starts Docker, lets your account use it, and opens ports 8096 and 8000 for your home network. It asks for your password. **Log out and in again afterwards.**
+3. **Configure the services.** This starts the servers, makes the accounts and passwords, and connects the servers to each other. The first time it also downloads them, which can take a while.
+4. **Install the timers**, then turn them on under **Automation**.
+5. **Show passwords** at the bottom of the page gives the sign-ins that were made.
+6. **Add indexers in Prowlarr** (in the app, under Pages). Sonarr and Radarr get them by themselves. If an indexer is blocked by Cloudflare, give it the tag `flaresolverr` or `trawl`, not both.
+
+Without the app, the same steps are:
+
+    cp .env.example .env && chmod 600 .env      # then fill it in
+    sudo bash scripts/setup-root.sh             # then log out and in
+    scripts/setup-all.sh
+    scripts/install-timers.sh
+
+**NVIDIA card.** To let Tunarr use it, install [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), run
+`cp compose.nvidia.example.yaml compose.override.yaml`, and press *Start everything* under Tasks. Then add an encoding profile for the card in Tunarr, and choose that profile for a channel under **Channels**.
+
+## Using the app
+
+### Dashboard
+"CPU" counts one processor core as 100%, so a busy Tunarr can show 200%. Point at a line to see the value at that moment.
+Before stopping something that would interrupt viewers, the app tells you how many are watching.
+
+### Logs
+![Live logs](docs/images/logs.png)
+
+- Press a container's name to open or close its terminal. The app remembers your choice.
+- Errors are red and warnings yellow. The red number on a button counts the errors since you opened it.
+- **Only problems** hides everything else. The search box shows only lines with your text.
+- **Pause** holds the picture still while you read; nothing is lost. Scroll up and it stops following; scroll to the end and it continues.
+- When a container stops, its terminal says so and waits for it to come back.
+- **Copy** takes the shown lines, for a bug report. **Logs can hold keys, addresses and titles: read them before you post them.**
+
+### Tasks
+Each card says what it does. Tasks that interrupt viewers or replace something ask first. **Stop** ends a task and everything it started.
+Closing the app also stops running tasks, but not the servers or the timers.
+
+### Asking for a show or film
+Open Seerr, sign in with the Jellyfin account, and request it. It is searched for, added to TorBox, and shown in Jellyfin.
+A film that is not out yet stays on the list until it is.
+
+If it is in TorBox already, use *Preview a show from TorBox* and then *Add a show from TorBox* under Tasks. New TorBox files can take 15 minutes to appear.
+
+## Your first channel
+![The channel editor](docs/images/channels.png)
+
+1. Have some shows or films in Jellyfin, and let Tunarr find them (it scans every few hours; to do it now, use the scan button in Tunarr's settings).
+2. In **Channels**, type a name such as `saturday-cartoons`, choose *Shows* or *Films*, and press **Create**.
+3. Add shows to a group. With several groups, each gets its share of the airtime. For films, choose genres and years.
+4. Save, then press **Preview** to see what would be on the channel.
+5. Press **Build**. The channel is now in Tunarr with a schedule for 30 days.
+6. Press **Draw cards** for simple "Back in a moment", "We're back" and "Tonight" cards, then **New clips**.
+7. To add ads, promos and bumps, put `.mp4` files in `/srv/media/channels/NAME/ads`, `promos` and `bumps`, and press **New clips**.
+
+A break then runs like on real TV: *back in a moment*, *tonight*, ads and promos, *we're back*.
+
+**[docs/channels.md](docs/channels.md)** explains every setting, your own card backgrounds, commercials from the Internet Archive, and the command line.
+
+## Watch on a TV
+Use this computer's address in place of `COMPUTER`; `ip -4 addr` shows it.
+
+- **Jellyfin app:** connect to `http://COMPUTER:8096`. The channels are under Live TV.
+- **Any IPTV app** (UHF, TiviMate, VLC and others): playlist `http://COMPUTER:8000/api/channels.m3u`, guide `http://COMPUTER:8000/api/xmltv.xml`.
+
+IPTV apps keep an old guide for a while. After rebuilding a channel, refresh the playlist in the app.
+
+## When something goes wrong
+Start with **Tasks > Health check**, then open **Logs** for the server that looks wrong.
+
+| What you see | What to do |
+|---|---|
+| "Docker works without sudo" stays red | Log out and in after *System setup*. Check with `docker ps` |
+| The app shows no containers | The project folder under Setup must be the one the containers were started from |
+| A container restarts all the time | Read its log. Most often a port is taken or a folder belongs to another user: compare `PUID` and `PGID` in `.env` with `id` |
+| `/srv/media/torbox` is empty | Check the TorBox key, then restart rclone and read its log |
+| Films are listed but do not play | Decypharr must be running: the library links to its files |
+| A channel shows an error screen | Follow Tunarr's log while you open the channel. "No device" or "vaapi" means the wrong graphics device: change it under Setup, then in Tunarr's encoding profile. A channel can keep the error screen until everyone has left it |
+| HDR films look grey, or fail | `TUNARR_TONEMAP_ENABLED` in `compose.yaml` converts the colours. On AMD that conversion can fail: use an NVIDIA profile for channels with HDR films, or leave those films out |
+| Picture stutters | See if the processor is hot or full on the dashboard. Each channel that is being watched is one more video to encode |
+| "Tunarr sees 3 of the 5 clips" | A clip is damaged, or the scan is still busy. Play the clips, then try again |
+| A show is "SKIPPED, not in the library" | The name must be exactly as in Jellyfin. The channel editor suggests the names |
+| The guide on the TV is wrong | Refresh the playlist in the TV app |
+
+Still stuck? Open an issue with the output of the health check and the lines from the log. Take out keys and addresses first.
+
+## Backups, updates, uninstall
+- **Backup:** Tasks > *Back up settings*, or the weekly timer. It pauses the servers for some seconds. Copies are in `backups/`, and **contain your keys and passwords**.
+- **Restore:** `docker compose down`, unpack the archive over the project folder (`tar --zstd -xf backups/NAME.tar.zst`), then `docker compose up -d`.
+- **Update the servers:** change the version numbers in `compose.yaml`, then run *Start everything*. Make a backup first, and read the server's release notes.
+- **Update Babylon:** `git pull`, then build again. Your own files are not touched: git ignores them.
+- **Uninstall:** `docker compose down`, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
+
+## Settings
+**`.env`** (written by Setup, private):
+
+| Name | Meaning |
+|---|---|
+| `TORBOX_API_KEY` | Your TorBox key |
+| `TZ` | Time zone, such as `Europe/Lisbon` |
+| `PUID`, `PGID` | The user and group that own the files: `id -u`, `id -g` |
+| `RENDER_DEVICE`, `RENDER_GID` | The graphics device, and the group that may use it |
+
+**Your own files**, all ignored by git:
+
+| File | Use |
+|---|---|
+| `channels/NAME.json` | Your channels |
+| `catalog.local.json` | Your own buttons and pages in the app |
+| `compose.override.yaml` | Your own changes to the containers |
+| `config/movies.json` | Films to link by hand: `{"Title (Year)": "path inside /srv/media/torbox"}` |
+
+**A button for your own script.** Make `catalog.local.json`; no rebuild is needed, only a restart of the app:
+
+    {
+      "tasks": [{
+        "id": "hello", "group": "Mine", "name": "Say hello", "about": "Greets someone.",
+        "command": ["scripts/hello.sh", "{who}"],
+        "fields": [{ "id": "who", "label": "Who", "default": "world" }],
+        "confirm": "Say it now?"
+      }]
+    }
+
+`services` and `timers` work the same way; `catalog.json` has examples of both. An entry with the same `id` as a public one replaces it.
+
+The containers and the backup timer have names that start with `tv-`.
+
+## Security
+- **Keep it at home.** Tunarr has no password, so anyone who reaches port 8000 controls it. Do not open these ports to the internet. For watching away from home, use a VPN such as WireGuard or Tailscale.
+- *System setup* gives your account access to Docker. That is as powerful as administrator access.
+- `.env`, `config/` and `backups/` hold your keys and passwords. Never share them.
+- Pages such as Sonarr open in windows that cannot use the app's commands, so a bad page cannot control Docker. What you type into a task goes to the script as one argument, never to a shell.
+- The app runs what `catalog.json` and `catalog.local.json` list. Read a change to them as you would read a script.
+- Babylon itself sends nothing anywhere. The servers contact the services they need.
+
+## For developers
+
+    app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
+    app/src-tauri/src/      main.rs (commands), catalog.rs, channels.rs, settings.rs, system.rs
+    app/src-tauri/capabilities/   which window may use which command
+    catalog.json            services, tasks and timers the app shows
+    channels/examples/      starting points for new channels
+    scripts/                everything the buttons do; each also works on its own
+    systemd/                timer templates
+    compose.yaml            the servers
+
+Tests:
+
+    cd app/src-tauri && cargo test
+    python3 -m unittest discover tests
+
+A new command needs three entries: the function in `main.rs`, its name in `build.rs`, and its permission in `capabilities/main.json`.
+Never add the `svc-*` windows to a capability, and never show a server's page in an iframe: on Linux, Tauri cannot tell an iframe from the page around it.
+
+Run `scripts/check-public.sh` before you commit. It looks for keys, media files and home addresses.
+To try `scripts/channel.py` safely, start a second Tunarr and point `TUNARR_URL` at it.
+
+Bug reports and pull requests are welcome, above all from people who tried the setup on another system.
+
+## Legal and licence
+Babylon has the [MIT licence](LICENSE). It contains no films, shows, music, logos or fonts.
+One optional task downloads old TV commercials from the Internet Archive.
+Only use media that you have the right to use, and follow the terms of the services you connect. Babylon is not affiliated with any of the projects or services named here.
