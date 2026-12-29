@@ -12,6 +12,7 @@
   channel.py tonight NAME|all      redraw the "tonight" card from the guide
   channel.py look NAME             name, number, logo, sound and encoding only; the schedule stays
   channel.py adopt NUMBER          write a settings file for a channel that is in Tunarr already; changes nothing there
+  channel.py check [NAME] [--json]   repeats, wrong start times and other faults in what is on now, on one or all channels; changes nothing
   channel.py restore NAME          put an adopted channel back as it was before its first rebuild
   channel.py try                   what other settings of a film channel would do: {id, settings} on its input, JSON back
   channel.py scan                  let Tunarr read new shows and films from the library
@@ -22,7 +23,7 @@ import contextlib, datetime as dt, io, json, os, random, re, shutil, socket, sub
 import urllib.error, urllib.request, xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import programme, seasons
+import checkup, programme, seasons
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CHANNELS = os.environ.get('CHANNELS_DIR', ROOT + '/channels')
@@ -452,10 +453,16 @@ def try_settings(slug, user):
     """What changed settings of a film channel would do: for the form in the app. Nothing is saved."""
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', slug or '') or not isinstance(user, dict):
         stop('Which channel?')
+    if slug not in names():  # a new channel gets its number later
+        user = {'name': slug, 'number': 1, **user}
     c = complete(slug, user)
     problems = check(c)
     if problems:
         return {'problems': problems}
+    if c['kind'] != 'movies':
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            preview(c)
+        return {'problems': [], 'preview': said.getvalue()}
     channels, films = rule_channels(), library_films()
     after = {**{n: x for n, x in channels.items() if n != slug}, **({slug: c} if c.get('movies', {}).get('rules') else {})}
     everyone = {**channels, slug: {**c, 'movies': {'rules': [], **c.get('movies', {})}}}
@@ -816,6 +823,80 @@ def build(c, keep=False):
         arrange_breaks(ch['id'], clips, lists)
     api('POST', '/xmltv/refresh')
     print(f'Channel {c["number"]} {c["name"]} is ready: {TUNARR}/web/channels/{ch["id"]}/watch')
+
+
+def measured(ch, c=None):
+    p = api('GET', f'/channels/{ch["id"]}/programming')
+    titles, missing = {}, set()
+    for i, x in (p.get('programs') or {}).items():
+        x = x.get('program') or {}
+        show = (x.get('show') or {}).get('title')
+        titles[i] = f'{show}: {x.get("title")}' if show else x.get('title') or i
+        if x.get('state', 'ok') != 'ok':
+            missing.add(i)
+    films = c and c['kind'] == 'movies' and c['order'] == 'shuffle'
+    m = checkup.measure(p['lineup'], titles, ch['startTime'], int(time.time() * 1000), int((c or DEFAULTS)['start_every_minutes'] * MINUTE), c['repeat_after_hours'] if films else 0, missing)
+    return m, {x['id']: titles[x['id']] for x in p['lineup'] if x.get('id') in titles}
+
+
+def with_checks(work):
+    """Say what a new schedule changed, and what is wrong with it"""
+    def run(c):
+        old = find_channel(c)
+        before = old and measured(old, c)[0]
+        work(c)
+        after = measured(find_channel(c), c)[0]
+        if before:
+            print('  Before: ' + checkup.line(before))
+        print('  Now: ' + checkup.line(after))
+        for x in after['problems']:
+            print('  Look at this: ' + x)
+    return run
+
+
+def check_air(only=None):
+    """What is on now, for one channel (name or number) or all: faults first."""
+    files, problems = {}, []
+    for n in names():
+        try:
+            files[n] = load(n)
+        except SystemExit as e:
+            problems.append({'channel': n, 'problem': str(e)})
+    local = lambda ms: time.strftime('%Y-%m-%d %H:%M', time.localtime(ms / 1000))
+    out, films, one_each = [], {}, rule_channels()
+    for ch in sorted(api('GET', '/channels'), key=lambda x: x['number']):
+        c = next((c for c in files.values() if c.get('tunarr_id') == ch['id']), None) or next((c for c in files.values() if (c['number'], c['name']) == (ch['number'], ch['name'])), None)
+        if only and only not in (str(ch['number']), c and c['slug']) and not (c and c['slug'] in one_each):
+            continue
+        m, titles = measured(ch, c)
+        if c and c['slug'] in one_each:
+            films[ch['name']] = titles
+        if only and only not in (str(ch['number']), c and c['slug']):
+            continue  # read only to compare its films
+        problems += [{'channel': ch['name'], 'problem': x} for x in m.pop('problems')]
+        for x in (m, m.get('shortest_gap', {})):
+            for key in ('planned_until', 'at'):
+                if key in x:
+                    x[key] = local(x[key])
+        out.append({'number': ch['number'], 'name': ch['name'], 'id': c and c['slug'], **m})
+    if only and not out:
+        stop(f'There is no channel {only} on air')
+    mine = {x['name'] for x in out}
+    problems += [{'channel': ' and '.join(x['channels']), 'problem': f'{x["title"]} is on both'} for x in checkup.shared(films) if mine & set(x['channels'])]
+    return {'problems': problems, 'channels': out}
+
+
+def show_check(rest):
+    only = [x for x in rest if x != '--json']
+    r = check_air(*only)
+    if '--json' in rest:
+        return print(json.dumps(r, ensure_ascii=False))
+    for x in r['channels']:
+        print(f'{x["number"]} {x["name"]}: {checkup.line(x)}' + (f', planned until {x["planned_until"]}' if x['programmes'] else ''))
+    for x in r['problems']:
+        print(f'Look at this: {x["channel"]}: {x["problem"]}')
+    if not r['problems']:
+        print('No problems found.')
 
 
 def carry_on(c):
@@ -1255,11 +1336,13 @@ def main(args):
     if command == 'try' and not rest:  # {id, settings} comes through the input
         sent = json.load(sys.stdin)
         return print(json.dumps(try_settings(sent.get('id'), sent.get('settings'))))
+    if command == 'check' and len([x for x in rest if x != '--json']) < 2:
+        return show_check(rest)
     if command == 'library':
         return library('--json' in rest)
     if command == 'new' and 1 <= len(rest) <= 3:
         return new(*rest)
-    commands = {'preview': preview, 'build': build, 'continue': carry_on, 'clips': refresh_clips, 'cards': cards, 'tonight': tonight, 'remove': remove, 'look': look, 'restore': restore}
+    commands = {'preview': preview, 'build': with_checks(build), 'continue': with_checks(carry_on), 'clips': refresh_clips, 'cards': cards, 'tonight': tonight, 'remove': remove, 'look': look, 'restore': restore}
     if command not in commands or len(rest) != 1:
         stop('Usage:\n' + __doc__.split('\n\n')[1])
     if rest == ['all'] and command == 'tonight':

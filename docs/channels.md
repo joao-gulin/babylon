@@ -136,6 +136,8 @@ The first item that fits the moment and has a film ready goes first, so put spec
 ### Build or Plan ahead
 **Build** makes the whole schedule again, from now. **Plan ahead** (`channel.py continue NAME`) keeps the coming three days as they are and plans up to 30 days after them, with new films and changed settings. Players keep a copy of the guide, and it stays right this way. Use it for a weekly automation. Without either, the schedule starts again from its beginning after 30 days, and its times of day no longer fit. Both are for film channels; a channel with shows has only Build.
 
+Both end with a line that compares the schedule before and after, and with anything that looks wrong. `channel.py check` does the same for every channel, at any time: films that come back too soon or are on two channels, wrong start times, long breaks, and programmes whose file is gone. It changes nothing.
+
 ## Breaks
 
     "breaks": { "per_program": 2, "minutes": 2.5, "only_over_minutes": 15 },

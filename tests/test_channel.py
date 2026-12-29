@@ -33,6 +33,53 @@ class Settings(unittest.TestCase):
                 ch.load(name)
 
 
+class WhatIsOnAir(unittest.TestCase):
+    M = ch.MINUTE
+
+    def measure(self, *parts, start=0, now=0, wanted=0, missing=()):
+        """parts: (kind, minutes) or (kind, minutes, start in the film)"""
+        lineup = []
+        for kind, minutes, *at in parts:
+            if kind in ('flex', 'pre', 'mid'):
+                lineup.append({'type': 'flex' if kind == 'flex' else 'filler', 'fillerType': kind, 'duration': minutes * self.M})
+            else:
+                lineup.append({'type': 'custom', 'id': kind, 'duration': minutes * self.M, 'startOffsetMs': at[0] if at else 0})
+        return ch.checkup.measure(lineup, {k: k.upper() for k in 'abc'}, start, now * self.M, 30 * self.M, wanted, missing)
+
+    def test_good(self):
+        m = self.measure(('a', 20), ('flex', 5), ('a', 30, 20), ('flex', 5), ('b', 60))
+        self.assertEqual((m['programmes'], m['titles'], m['problems'], m['planned_until']), (2, 2, [], 120 * self.M))
+
+    def test_a_film_too_soon(self):
+        m = self.measure(('a', 60), ('b', 60), ('a', 60), wanted=3)
+        self.assertEqual((m['shortest_gap']['hours'], m['shortest_gap']['title']), (2, 'A'))
+        self.assertIn('1 films come back before 3 hours', m['problems'][0])
+        self.assertEqual(self.measure(('a', 60), ('b', 60), ('a', 60), wanted=2)['problems'], [])
+
+    def test_what_was_shown_before_counts(self):
+        m = self.measure(('a', 60), ('b', 60), ('a', 60), now=90, wanted=3)
+        self.assertEqual((m['programmes'], len(m['problems'])), (1, 1))
+
+    def test_the_schedule_plays_again(self):
+        self.assertEqual(self.measure(('a', 60), ('b', 60), now=250)['planned_until'], 360 * self.M)
+
+    def test_wrong_start_times(self):
+        self.assertIn('2 of 2 programmes do not start on a round time, mostly 60 seconds too late', self.measure(('flex', 1), ('a', 60), ('b', 60))['problems'][0])
+        # A clip that starts on the round time belongs to the programme after it, one in the middle does not
+        self.assertEqual(self.measure(('pre', 1), ('a', 59), ('pre', 1), ('b', 59))['problems'], [])
+        self.assertEqual(self.measure(('mid', 1), ('a', 59))['off_time'], 1)
+        self.assertEqual(self.measure(('a', 45), ('b', 45))['off_time'], 0)  # a quarter is round too
+
+    def test_breaks_and_missing_files(self):
+        self.assertEqual(self.measure(('a', 60), ('flex', 60), ('b', 60))['problems'], ['A break of 60 minutes'])
+        self.assertIn('1 titles are missing in Jellyfin', self.measure(('a', 60), ('b', 60), missing={'b'})['problems'][0])
+        self.assertIn('no longer knows', self.measure(('x', 60))['problems'][0])
+        self.assertEqual(ch.checkup.measure([], {}, 0, 0, 30)['problems'], ['Its schedule is empty'])
+
+    def test_films_on_two_channels(self):
+        self.assertEqual(ch.checkup.shared({'One': {1: 'A', 2: 'B'}, 'Two': {2: 'B'}}), [{'title': 'B', 'channels': ['One', 'Two']}])
+
+
 class OneChannelPerFilm(unittest.TestCase):
     def film(self, title, year, genres, **fact):
         p = {'uuid': title, 'title': title, 'year': year, 'genres': [{'name': g} for g in genres]}

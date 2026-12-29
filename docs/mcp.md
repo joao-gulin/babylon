@@ -12,7 +12,7 @@ Babylon can be an MCP server: Claude, or another assistant that speaks the Model
 
     claude mcp add --scope user babylon -- "$PWD/app/src-tauri/target/release/babylon" --mcp
 
-Other assistants: the command is `babylon` with the argument `--mcp`, over standard input and output. The app does not have to be open, and nothing is opened to the network. After building a new version, start the assistant's session again.
+Other assistants: the command is `babylon` with the argument `--mcp`, over standard input and output. The app does not have to be open, and nothing is opened to the network. After you build a new version, a running server goes over to it by itself within a few seconds, when no task is running and the new one answers. An assistant that does not notice new tools has to start its session again.
 
 It uses the project folder you chose in the app. `BABYLON_HOME` chooses another.
 
@@ -22,9 +22,11 @@ It uses the project folder you chose in the app. `BABYLON_HOME` chooses another.
 |---|---|
 | Look | `status`, `logs`, `whats_on`, `downloads` |
 | Library | `my_library`, `discover`, `title_details`, `request_title`, `title_progress`, `search_again` |
-| Channels | `channels`, `channel_options`, `needs_attention`, `holidays`, `change_holiday`, `save_channel`, `stop_channel` |
+| Channels | `channels`, `channel_options`, `check_channels`, `needs_attention`, `holidays`, `change_holiday`, `try_channel`, `save_channel`, `stop_channel` |
 | Automations | `automations`, `save_automation`, `switch_automation` |
 | Tasks | `tasks`, `run_task`, `task_output`, `stop_task`, `service_action` |
+
+Changing channels goes in four steps: `try_channel` shows what new settings would do and saves nothing, `save_channel` saves them, `run_task` puts them on air (also for a list of channels at once), and `check_channels` looks for faults.
 
 ## What keeps it safe
 - **Setup tasks, removing channels and deleting automations** are not possible here. Use the app.
