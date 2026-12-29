@@ -9,6 +9,7 @@
     "allow-health", "allow-host", "allow-container-action", "allow-open-service",
     "allow-run-task", "allow-stop-task", "allow-timers", "allow-timer-action", "allow-setup-checks",
     "allow-save-settings", "allow-logins", "allow-follow-logs", "allow-channels",
-    "allow-save-channel", "allow-library"
+    "allow-save-channel", "allow-library", "allow-discover", "allow-media-details", "allow-request-media",
+    "allow-requests", "allow-request-action"
   ]
 }

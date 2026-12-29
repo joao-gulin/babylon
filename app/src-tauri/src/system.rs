@@ -86,24 +86,40 @@ pub fn stats(root: &Path) -> Result<Vec<Stat>, String> {
     }).collect())
 }
 
-/// Small HTTP GET for the services on this machine: (status code, body).
-pub fn get(url: &str) -> Option<(u16, String)> {
+pub struct Reply {
+    pub code: u16,
+    pub body: String,
+}
+
+/// Small HTTP call for the services on this machine; None when there is no answer.
+/// HTTP/1.0, so the answer simply ends when the connection does.
+pub fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>, seconds: u64) -> Option<Reply> {
     let rest = url.strip_prefix("http://")?;
     let (host, path) = rest.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap_or((rest, "/".into()));
-    let limit = Duration::from_secs(5);
     let address = if host.contains(':') { host.to_string() } else { format!("{host}:80") };
     // "localhost" can mean ::1 first, where Docker may not listen: try each address
-    let mut stream = address.to_socket_addrs().ok()?.find_map(|a| TcpStream::connect_timeout(&a, limit).ok())?;
-    stream.set_read_timeout(Some(limit)).ok()?;
-    stream.set_write_timeout(Some(limit)).ok()?;
-    write!(stream, "GET {path} HTTP/1.0\r\nHost: {host}\r\nAccept: */*\r\nConnection: close\r\n\r\n").ok()?;
+    let mut stream = address.to_socket_addrs().ok()?.find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(5)).ok())?;
+    stream.set_read_timeout(Some(Duration::from_secs(seconds))).ok()?;
+    stream.set_write_timeout(Some(Duration::from_secs(5))).ok()?;
+    let mut message = format!("{method} {path} HTTP/1.0\r\nHost: {host}\r\nAccept: */*\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        message += &format!("{name}: {value}\r\n");
+    }
+    if let Some(body) = body {
+        message += &format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len());
+    }
+    stream.write_all(format!("{message}\r\n{}", body.unwrap_or("")).as_bytes()).ok()?;
     let mut raw = Vec::new();
     // A timeout after the headers still tells us the service answers
-    let _ = stream.take(1 << 20).read_to_end(&mut raw);
+    let _ = stream.take(16 << 20).read_to_end(&mut raw);
     let text = String::from_utf8_lossy(&raw);
     let code = text.split_whitespace().nth(1)?.parse().ok()?;
     let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
-    Some((code, body))
+    Some(Reply { code, body })
+}
+
+pub fn get(url: &str) -> Option<(u16, String)> {
+    http("GET", url, &[], None, 5).map(|r| (r.code, r.body))
 }
 
 #[derive(Serialize, Default)]

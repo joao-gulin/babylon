@@ -34,6 +34,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 | Page | What you do there |
 |---|---|
 | **Dashboard** | See processor and memory use of every container, heat, disk, battery, graphics card, and how many people are watching. Start, stop and restart containers |
+| **Library** | Search for films and shows, request them, and follow every request |
 | **Channels** | Design TV channels: which shows or films, how often, when the breaks come and what fills them |
 | **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |
 | **Tasks** | Run the included scripts with a button and read their output: backup, health check, adding shows, preparing commercials |
@@ -152,9 +153,16 @@ Before stopping something that would interrupt viewers, the app tells you how ma
 Each card says what it does. Tasks that interrupt viewers or replace something ask first. **Stop** ends a task and everything it started.
 Closing the app also stops running tasks, but not the servers or the timers.
 
-### Asking for a show or film
-Open Seerr, sign in with the Jellyfin account, and request it. It is searched for, added to TorBox, and shown in Jellyfin.
-A film that is not out yet stays on the list until it is.
+### Library: asking for a show or film
+![The Library page](docs/images/library.png)
+
+- **Discover** shows what is popular and what comes out soon, or searches for a title. Labels on the posters say what you already have or asked for.
+- Open a title and press **Request**. For a show, choose the seasons.
+- It is then searched for, added to TorBox, and shown in Jellyfin. A film that is not out yet stays on the list until it is.
+- **Requests** lists all requests and where they are. You can approve, decline, try again or delete one. Deleting removes only the request, never files.
+
+All of this goes through Seerr, so requests made there and here are the same. People without this app can keep using Seerr, signing in with their Jellyfin account.
+Seerr looks at your library once a night, so a title can say "On its way" for some hours after it has arrived.
 
 If it is in TorBox already, use *Preview a show from TorBox* and then *Add a show from TorBox* under Tasks. New TorBox files can take 15 minutes to appear.
 
@@ -247,12 +255,13 @@ The containers and the backup timer have names that start with `tv-`.
 - `.env`, `config/` and `backups/` hold your keys and passwords. Never share them.
 - Pages such as Sonarr open in windows that cannot use the app's commands, so a bad page cannot control Docker. What you type into a task goes to the script as one argument, never to a shell.
 - The app runs what `catalog.json` and `catalog.local.json` list. Read a change to them as you would read a script.
-- Babylon itself sends nothing anywhere. The servers contact the services they need.
+- Babylon has no tracking and no server of its own. The Library page loads posters from [TMDB](https://www.themoviedb.org), so TMDB sees your address and which posters are shown, as with Seerr's own page. The servers contact the services they need.
+- The app reads Seerr's key from `config/` and uses it only to talk to your Seerr. The page never gets the key.
 
 ## For developers
 
     app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
-    app/src-tauri/src/      main.rs (commands), catalog.rs, channels.rs, settings.rs, system.rs
+    app/src-tauri/src/      main.rs (commands), catalog.rs, channels.rs, seerr.rs, settings.rs, system.rs
     app/src-tauri/capabilities/   which window may use which command
     catalog.json            services, tasks and timers the app shows
     channels/examples/      starting points for new channels
@@ -277,3 +286,4 @@ Bug reports and pull requests are welcome, above all from people who tried the s
 Babylon has the [MIT licence](LICENSE). It contains no films, shows, music, logos or fonts.
 One optional task downloads old TV commercials from the Internet Archive.
 Only use media that you have the right to use, and follow the terms of the services you connect. Babylon is not affiliated with any of the projects or services named here.
+This product uses the TMDB API (through Seerr) but is not endorsed or certified by TMDB.

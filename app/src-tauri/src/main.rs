@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod catalog;
 mod channels;
+mod seerr;
 mod settings;
 mod system;
 
@@ -126,6 +127,39 @@ async fn open_service(handle: AppHandle, service: String) -> Answer<()> {
         .title(format!("{} - Babylon", s.name))
         .inner_size(1280.0, 860.0)
         .build().map(|_| ()).map_err(|e| e.to_string())
+}
+
+impl App {
+    fn seerr(&self) -> Result<seerr::Seerr, String> {
+        let address = self.service("seerr")?.url.ok_or("Seerr has no address in catalog.json")?;
+        seerr::Seerr::new(&self.root()?, &address)
+    }
+}
+
+/// list: trending, movies, shows or soon. With a query it searches everything instead.
+#[tauri::command(async)]
+fn discover(app: State<App>, list: String, query: String, page: u64) -> Answer<seerr::Page> {
+    app.seerr()?.discover(&list, &query, page)
+}
+
+#[tauri::command(async)]
+fn media_details(app: State<App>, kind: String, id: u64) -> Answer<seerr::Details> {
+    app.seerr()?.details(&kind, id)
+}
+
+#[tauri::command(async)]
+fn request_media(app: State<App>, kind: String, id: u64, seasons: Vec<u64>) -> Answer<()> {
+    app.seerr()?.request(&kind, id, &seasons)
+}
+
+#[tauri::command(async)]
+fn requests(app: State<App>, filter: String, skip: u64) -> Answer<seerr::Requests> {
+    app.seerr()?.requests(&filter, skip)
+}
+
+#[tauri::command(async)]
+fn request_action(app: State<App>, id: u64, action: String) -> Answer<()> {
+    app.seerr()?.request_action(id, &action)
 }
 
 #[derive(Clone, Serialize)]
@@ -380,7 +414,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             project_info, set_project_dir, catalog, containers, stats, health, host, container_action,
             open_service, run_task, stop_task, timers, timer_action, setup_checks,
-            save_settings, logins, follow_logs, channels, save_channel, library
+            save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start")

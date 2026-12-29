@@ -5,6 +5,7 @@
 <nav aria-label="Sections">
   <h1>Babylon</h1>
   <button data-view="dashboard" aria-current="page">Dashboard</button>
+  <button data-view="media">Library</button>
   <button data-view="channels">Channels</button>
   <button data-view="logs">Logs</button>
   <button data-view="tasks">Tasks</button>
@@ -24,6 +25,18 @@
       <thead><tr><th>Service</th><th>State</th><th class="num" title="100% is one processor core">CPU</th><th>Last 5 minutes</th><th class="num">Memory</th><th></th></tr></thead>
       <tbody id="containers"></tbody>
     </table></div>
+  </section>
+  <section id="media" hidden>
+    <div class="tabs" role="tablist"><button role="tab" data-tab="discover" aria-selected="true">Discover</button><button role="tab" data-tab="requests" aria-selected="false">Requests</button></div>
+    <div id="tab-discover">
+      <form id="search" class="row"><input type="search" name="q" placeholder="Search for a film or show" aria-label="Search for a film or show"><button>Search</button></form>
+      <div id="lists" class="row"><button data-list="trending">Popular now</button><button data-list="movies">Films</button><button data-list="shows">Shows</button><button data-list="soon">Coming soon</button></div>
+      <div id="posters"></div><p class="center"><button id="moreposters" hidden>Show more</button></p>
+    </div>
+    <div id="tab-requests" hidden>
+      <div id="filters" class="row"><button data-filter="all">All</button><button data-filter="pending">Waiting for approval</button><button data-filter="processing">On their way</button><button data-filter="available">Available</button><button data-filter="failed">Failed</button></div>
+      <p id="requestcount" class="muted"></p><div id="requestlist"></div><p class="center"><button id="morerequests" hidden>Show more</button></p>
+    </div>
   </section>
   <section id="channels" hidden>
     <h2>Your channels</h2>
@@ -61,11 +74,13 @@
   </section>
 </main>
 <dialog id="output"><header><h2></h2><span class="muted"></span></header><pre tabindex="0"></pre><footer><button class="danger" id="stop">Stop</button><button id="close">Close</button></footer></dialog>
+<dialog id="title"><div class="titlebox"></div><p class="problem" role="alert"></p><footer><button id="titleclose">Close</button><button id="titlerequest" class="primary">Request</button></footer></dialog>
 <dialog id="editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="editcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
 <dialog id="ask"><p></p><form method="dialog"><button value="">Cancel</button><button value="yes" class="primary">Continue</button></form></dialog>
 <div id="tip" role="tooltip" hidden></div>
 <script src="app.js"></script>
 <script src="logs.js"></script>
 <script src="channels.js"></script>
+<script src="media.js"></script>
 <script src="start.js"></script>
 </body></html>
