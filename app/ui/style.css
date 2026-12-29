@@ -98,3 +98,8 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 /* other sources */
 #extras form{display:grid;gap:9px;margin-top:9px;max-width:560px}#extras label{display:grid;gap:3px;font-size:12px;color:var(--soft)}#extras label.check{display:flex;color:var(--ink);font-size:14px}#extras label input:not([type=checkbox]),#extras textarea{color:var(--ink);font-size:14px;width:100%}
 #extras textarea{font:12px ui-monospace,monospace;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 10px;resize:vertical}#extras form button{justify-self:start}#extras .said{white-space:pre-wrap}#extras .said:empty{display:none}
+/* the first steps */
+#steps{list-style:none;padding:0;display:grid;gap:10px;max-width:760px}#steps>li{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card)}#steps h3{margin:0}
+#steps .later{opacity:.55}#steps .now{border-width:2px;border-color:var(--ink)}#steps form,#steps .body{display:grid;gap:10px;margin-top:10px;justify-items:start}#steps #debridbox{width:100%}
+#steps fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}#steps fieldset small{display:block;color:var(--soft)}#steps .said{white-space:pre-wrap}#steps .said:empty{display:none}
+#next:not([hidden]){display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}

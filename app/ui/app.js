@@ -20,7 +20,8 @@ async function attempt(source, work) {
 }
 function ask(question) {
   const d = $('#ask'); d.querySelector('p').textContent = question; d.returnValue = ''; d.showModal();
-  return new Promise(done => d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }));
+  // The close event comes late: one from the question before must not answer this one
+  return new Promise(done => { const closed = () => { if (d.open) return; d.removeEventListener('close', closed); done(d.returnValue === 'yes'); }; d.addEventListener('close', closed); });
 }
 // Refreshing must not move the keyboard focus off a button
 function refill(box, ...kids) {
@@ -100,7 +101,7 @@ function drawContainers() {
 }
 let refreshing = false;
 async function refresh() {
-  if (refreshing || document.hidden) return;
+  if (refreshing || document.hidden || $('nav [data-view=dashboard]').hidden) return; // in the first steps there is nothing to ask yet
   refreshing = true;
   await Promise.all([
     attempt('host', async () => drawHost(await invoke('host'))),
@@ -128,9 +129,9 @@ function show(task) {
   const pre = $('#output pre'); pre.textContent = r.lines.join('\n'); pre.scrollTop = pre.scrollHeight; showStatus(r);
 }
 function showStatus(r) { $('#output header span').textContent = r.status; $('#stop').hidden = !r.running; $('#stop').disabled = false; }
-async function runTask(task, values) { // true when it finished well
+async function runTask(task, values, sure) { // true when it finished well
   if (runs.get(task.id)?.running) return show(task);
-  if (task.confirm && !await ask(task.confirm)) return;
+  if (task.confirm && !sure && !await ask(task.confirm)) return;
   const r = { lines: [], status: 'Running', running: true }; runs.set(task.id, r); show(task); drawTasks();
   const output = new Channel();
   output.onmessage = ({ kind, value }) => {
@@ -139,7 +140,7 @@ async function runTask(task, values) { // true when it finished well
       if (current === task.id) { const p = $('#output pre'), end = p.scrollHeight - p.scrollTop - p.clientHeight < 30; p.append((p.textContent ? '\n' : '') + value); if (end) p.scrollTop = p.scrollHeight; }
     } else finish(value === 0 ? 'Finished' : value == null ? 'Stopped' : `Failed (exit code ${value})`);
   };
-  const finish = text => { r.running = false; r.status = text; if (current === task.id) showStatus(r); drawTasks(); if (view === 'setup') loadSetup(); if (view === 'channels') loadChannels(); };
+  const finish = text => { r.running = false; r.status = text; if (current === task.id) showStatus(r); drawTasks(); if (view === 'setup') loadSetup(); if (view === 'channels') loadChannels(); loadSteps(); };
   try { await invoke('run_task', { id: task.id, values, output }); } catch (e) { r.lines.push(String(e)); finish('Failed'); if (current === task.id) $('#output pre').append('\n' + e); }
   return r.status === 'Finished';
 }
@@ -198,7 +199,7 @@ function debridRow(s) {
   form.onsubmit = async e => {
     e.preventDefault(); if (!await ask(`Connect ${s.name}? ${restart}`)) return;
     send.disabled = true; send.textContent = 'Checking…'; problem.textContent = '';
-    try { await invoke('connect_debrid', { id: s.id, key: input.value }); input.value = ''; input.blur(); await loadDebrids(); } catch (x) { problem.textContent = x; }
+    try { await invoke('connect_debrid', { id: s.id, key: input.value }); input.value = ''; input.blur(); await loadDebrids(); loadSteps(); } catch (x) { problem.textContent = x; }
     send.disabled = false; send.textContent = 'Connect';
   };
   const row = el('div', { className: 'row' });
@@ -254,7 +255,7 @@ function go(name) {
   view = name;
   for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  if (name === 'automation') loadTimers(); if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); } if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers();
+  if (name === 'automation') loadTimers(); if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); } if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
 }
 for (const b of document.querySelectorAll('nav [data-view]')) b.onclick = () => go(b.dataset.view);
 let timer;
@@ -265,6 +266,6 @@ async function start() {
   const c = await attempt('catalog', () => invoke('catalog')); if (!c) return;
   catalog = c;
   $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; return b; }));
-  drawTasks(); drawContainers(); drawLogPicker(); go(view); offerNvidia();
-  clearInterval(timer); timer = setInterval(() => { refresh(); if (view === 'automation') loadTimers(); }, EVERY);
+  drawTasks(); drawContainers(); drawLogPicker(); await loadSteps(true); go(view); offerNvidia();
+  clearInterval(timer); timer = setInterval(() => { refresh(); loadSteps(); if (view === 'automation') loadTimers(); }, EVERY);
 }

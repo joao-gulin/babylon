@@ -4,6 +4,7 @@
 <body>
 <nav aria-label="Sections">
   <h1>Babylon</h1>
+  <button data-view="first" hidden>Start here</button>
   <button data-view="dashboard" aria-current="page">Dashboard</button>
   <button data-view="media">Library</button>
   <button data-view="channels">Channels</button>
@@ -12,12 +13,19 @@
   <button data-view="tasks">Tasks</button>
   <button data-view="automation">Automation</button>
   <button data-view="setup">Setup</button>
-  <h2>Pages</h2>
+  <h2 id="pagestitle">Pages</h2>
   <div id="pages"></div>
   <p id="project"></p>
 </nav>
 <main>
   <p id="error" role="alert" hidden></p>
+  <p id="next" hidden><span></span> <button>Show the steps</button></p>
+  <section id="first" hidden>
+    <h2>Welcome to Babylon</h2>
+    <p class="muted">Each step opens when the one before it is finished. You can close Babylon and continue later.</p>
+    <ol id="steps"></ol>
+    <p><button id="skipsteps">Skip the guide and show everything</button></p>
+  </section>
   <section id="dashboard">
     <h2>This computer</h2>
     <div id="tiles" class="tiles"></div>
@@ -79,9 +87,9 @@
     <form id="folder" class="row"><input name="dir" aria-label="Project folder" placeholder="/home/you/babylon" required><button>Use this folder</button></form>
     <div id="setupbody">
       <h2>Checks</h2><ul id="checks"></ul>
-      <h2>Debrid services</h2>
+      <h2 id="debridhome">Debrid services</h2><div id="debridbox">
       <p class="muted">They download for you and keep the files. One is enough; with several, Decypharr can use them all. A key is checked with its service before it is saved.</p>
-      <div id="debrids"></div>
+      <div id="debrids"></div></div>
       <h2>Other sources</h2>
       <p class="muted">All optional. Nothing here is needed when you use a debrid service.</p>
       <div id="extras"></div>
@@ -110,5 +118,6 @@
 <script src="indexers.js"></script>
 <script src="media.js"></script>
 <script src="extras.js"></script>
+<script src="first.js"></script>
 <script src="start.js"></script>
 </body></html>

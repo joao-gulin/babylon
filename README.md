@@ -8,8 +8,8 @@ live logs, and a builder for real TV channels with schedules, ad breaks, bumps a
 
 The name comes from Jorge Luis Borges' story *The Library of Babel*, a library that holds every possible book, and from the city its tower stood in.
 
-> **Status: early (0.1).** It runs one real installation, on Arch Linux with AMD and NVIDIA graphics. The first-time setup has **not** been
-> tested on a clean computer yet. If you try it, please open an issue and say how it went.
+> **Status: early (0.1).** It runs one real installation, on Arch Linux with AMD and NVIDIA graphics. The first-time setup and the transfer of existing servers
+> were tested in an isolated Docker, but **not yet on a separate clean computer**. If you try it, please open an issue and say how it went.
 
 ![The dashboard](docs/images/dashboard.png)
 
@@ -74,7 +74,7 @@ The app is only the control panel. The servers keep running when you close it.
 
 ## What you need
 - **Linux with systemd**, on a 64-bit Intel or AMD processor
-- **Docker** with the **Compose** plugin
+- **Docker** with the **Compose** plugin. Babylon installs them if they are missing (tested on Arch, Debian, Ubuntu and Fedora)
 - **A graphics chip that can encode video.** Check that `ls /dev/dri` lists a `renderD...` file. Almost every Intel or AMD chip from the last ten years works. An NVIDIA card is optional; install its driver first
 - **An account at a debrid service**, and its API key: [TorBox](https://torbox.app), [Real-Debrid](https://real-debrid.com), [AllDebrid](https://alldebrid.com), [Premiumize](https://www.premiumize.me) or [Debrid-Link](https://debrid-link.com). You can use several side by side. Only TorBox has been tested with a real account so far; for the others, please open an issue and say how it went
 - **Python 3, `curl`, `jq`, `ffmpeg` and `fontconfig`** for the scripts, and `ufw` if you want the setup to open the firewall
@@ -82,11 +82,11 @@ The app is only the control panel. The servers keep running when you close it.
 
 On Arch:
 
-    sudo pacman -S docker docker-compose python curl jq ffmpeg fontconfig ufw
+    sudo pacman -S python curl jq ffmpeg fontconfig
 
-On Debian and Ubuntu, install Docker from [docker.com](https://docs.docker.com/engine/install/), then:
+On Debian and Ubuntu:
 
-    sudo apt install python3 curl jq ffmpeg fontconfig ufw
+    sudo apt install python3 curl jq ffmpeg fontconfig
 
 ## Install
 
@@ -115,24 +115,38 @@ The app looks for the project in the folder it was started from and the ones abo
 To make a .deb, .rpm or AppImage, you also need Node.js: `cd app && npx @tauri-apps/cli@2 build`.
 
 ## First-time setup
-Open **Setup** in the app and work from top to bottom. The checks at the top turn green as you go.
+![The first steps](docs/images/first-steps.png)
 
-1. **Debrid services.** Paste the API key of each service you use and press Connect. Babylon checks the key with the service first.
-2. **Settings.** Enter your [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), and choose the graphics device. Press Save.
-3. **System setup.** This makes `/srv/media`, starts Docker, lets your account use it, and opens ports 8096 and 8000 for your home network. It asks for your password. **Log out and in again afterwards.**
-4. **Configure the services.** This starts the servers, makes the accounts and passwords, and connects the servers to each other. The first time it also downloads them, which can take a while.
-5. **Install the timers**, then turn them on under **Automation**.
-6. **Show passwords** at the bottom of the page gives the sign-ins that were made.
-7. **Add indexers** on the Indexers page. Sonarr and Radarr get them by themselves. Sites that check your browser get a helper by themselves.
+The first time, the app shows **Start here** and nothing else. Each step opens when the one before it is finished, and the other parts of the app appear when you can use them:
+
+1. **Prepare this computer.** Installs Docker if you do not have it, makes `/srv/media`, lets your account use Docker, and opens ports 8096 and 8000 for your home network if you use `ufw`. It asks for your password.
+2. **Connect a debrid service.** Paste its API key. Babylon checks the key with the service first.
+3. **Install the servers.** This finds your time zone and graphics chip, downloads the servers, makes the accounts and passwords, and connects everything. Servers you already have can come along, see below.
+4. **Add an indexer.** Without one, nothing can be found.
+5. **Add your first film or show** in the Library.
+6. **Make a TV channel** from what you have. Optional.
+
+Everything else is under **Setup**: more services, the graphics device, the timers, and the passwords that were made. If you know your way around, *Skip the guide* shows it all at once.
+
+### Bringing servers you already have
+Step 3 lists the Jellyfin, Sonarr, Radarr, Prowlarr and Seerr (also Jellyseerr) containers on this computer. For the ones you choose:
+
+- Settings, users, libraries and history are **copied**. Media folders stay where they are and keep their names, and the login of Sonarr and Radarr stays the same.
+- The old containers are **stopped, not deleted**, and no longer start by themselves. If any step fails, everything goes back and they run again.
+- *Undo the transfer* under Setup starts the old ones again and moves Babylon's copies to `backups/`.
+- Jellyfin needs the login of an administrator, and must be version 10.10.7 or later. A version before 12 is upgraded in the copy; added plugins are set aside in `plugins.before-babylon`, as Jellyfin advises.
+
+What cannot come along: servers installed without Docker, versions newer than Babylon's, data in a separate Postgres database, and Overseerr with Plex. If you do not transfer a server that uses the same port, stop it first; the installation tells you which one. If another program starts your old containers, such as `docker compose up` in their own folder, they will fight over the ports.
 
 Without the app, the same steps are:
 
-    cp .env.example .env && chmod 600 .env      # then fill it in
-    sudo bash scripts/setup-root.sh             # then log out and in
+    cp .env.example .env && chmod 600 .env      # then add the key of your debrid service
+    sudo bash scripts/setup-root.sh
+    scripts/import-containers.py find           # servers you already have; see the top of the file for taking them over
     scripts/setup-all.sh
     scripts/install-timers.sh
 
-**NVIDIA card.** If your computer has one and its driver runs, steps 3 and 4 set it up: they install [nvidia-container-toolkit](https://github.com/NVIDIA/nvidia-container-toolkit), lend the card to Tunarr, encode a test picture and add the profile *TV 1080p NVIDIA*. On an installation you already have, the app offers this once, and it stays under **Setup** (or run `scripts/setup-nvidia.py on`). Then choose that profile for a channel under **Channels**. With no AMD or Intel graphics beside it, all channels use the card by themselves. Babylon never installs the driver. The installation was tested on Arch, Debian, Ubuntu and Fedora; openSUSE is untested. If you have your own `compose.override.yaml`, it is left alone: copy the lines from `compose.nvidia.example.yaml` yourself.
+**NVIDIA card.** If your computer has one and its driver runs, steps 1 and 3 set it up: they install [nvidia-container-toolkit](https://github.com/NVIDIA/nvidia-container-toolkit), lend the card to Tunarr, encode a test picture and add the profile *TV 1080p NVIDIA*. On an installation you already have, the app offers this once, and it stays under **Setup** (or run `scripts/setup-nvidia.py on`). Then choose that profile for a channel under **Channels**. With no AMD or Intel graphics beside it, all channels use the card by themselves. Babylon never installs the driver. The installation was tested on Arch, Debian, Ubuntu and Fedora; openSUSE is untested. If you have your own `compose.override.yaml`, it is left alone: copy the lines from `compose.nvidia.example.yaml` yourself.
 
 ## Using the app
 

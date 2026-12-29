@@ -72,6 +72,10 @@ impl Tunarr {
         Ok(value)
     }
 
+    pub fn count(&self) -> Result<usize, String> {
+        self.call("GET", "/api/channels").map(|v| v.as_array().map_or(0, Vec::len))
+    }
+
     /// The channels and what they show between two times, like 2027-01-31T20:00:00.000Z
     pub fn guide(&self, from: &str, to: &str) -> Result<Vec<Channel>, String> {
         if !valid_time(from) || !valid_time(to) {

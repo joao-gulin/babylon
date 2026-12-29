@@ -6,6 +6,7 @@ mod channels;
 mod arr;
 mod prowlarr;
 mod seerr;
+mod progress;
 mod settings;
 mod system;
 mod tunarr;
@@ -467,6 +468,24 @@ fn extra_action(app: State<App>, what: String, action: String, values: serde_jso
     extras::run(&app.root()?, &what, &action, &values)
 }
 
+/// How far the first-time setup is
+#[tauri::command(async)]
+fn progress(app: State<App>) -> Answer<progress::Progress> {
+    let root = app.root()?;
+    let servers = progress::installed(&root);
+    // Nothing answers before the servers are there, so do not ask them
+    let ask = |f: &dyn Fn() -> Result<usize, String>| if servers { f().ok() } else { Some(0) };
+    let titles = if servers { arr::both(app.arrs(), arr::Arr::titles) } else { arr::Both { items: vec![], problems: vec![] } };
+    let known = titles.problems.is_empty();
+    Ok(progress::Progress {
+        computer: progress::computer(&root), debrid: debrid::any(&root), servers,
+        indexers: ask(&|| Ok(app.prowlarr()?.indexers()?.iter().filter(|i| i.enable).count())),
+        titles: (known || !titles.items.is_empty()).then_some(titles.items.len()),
+        ready: { let n = titles.items.iter().filter(|t| t.have > 0).count(); (known || n > 0).then_some(n) },
+        channels: ask(&|| app.tunarr()?.count()),
+    })
+}
+
 #[derive(Serialize)]
 struct Check {
     name: String,
@@ -501,7 +520,7 @@ fn setup_checks(app: State<App>) -> Answer<Setup> {
         check("Debrid service", debrid::any(&root), "Connect one below"),
         check("Graphics device", render_devices.contains(&device), &format!("{device} does not exist: choose another below")),
         check("Media folders in /srv/media", media, "Run \"System setup\""),
-        check("Services are configured", root.join("config/logins.json").is_file(), "Run \"Configure the services\""),
+        check("Services are configured", progress::installed(&root), "Run \"Configure the services\""),
         check("ffmpeg, for clips and bumps", system::run(&root, 5, &["ffmpeg", "-version"]).is_ok(), "Install ffmpeg"),
     ];
     let mut values: HashMap<String, String> = settings::KEYS.iter()
@@ -567,7 +586,7 @@ fn main() {
             save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action,
             downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel,
             indexers, known_indexers, indexer_form, save_indexer, indexer_action,
-            debrids, connect_debrid, disconnect_debrid, extras, extra_action
+            debrids, connect_debrid, disconnect_debrid, extras, extra_action, progress
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start")
