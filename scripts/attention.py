@@ -4,10 +4,11 @@
   attention.py list              everything, as JSON; changes nothing
   attention.py show              the same, to read
   attention.py fix ID [try]      repair one: ID comes from the list. With try it only says which file it would take
+  attention.py fix-all KIND [try]   the same for all of one kind, dub or hdr, one after the other. What was not found is left alone for three days
   attention.py hide ID           do not mention it again; show-all brings the hidden ones back
 
 A better file is downloaded and looked at first. The old one is replaced only when the new one is right."""
-import collections, concurrent.futures, datetime as dt, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import collections, concurrent.futures, datetime as dt, json, os, re, signal, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import channel as ch
@@ -20,6 +21,8 @@ PORTS = {'radarr': 7878, 'sonarr': 8989}
 LONGER = r'\b(extended|uncut|unrated|redux|special edition|director\W?s|dc|ultimate|cut|remastered|version)\b'
 PACK = r'\b(\d+\s*(films?|movies)|(film|movie)?\s*collection|franchise|trilogy|duology|quadrilogy|anthology|saga)\b'
 WAIT = 300  # seconds for a download
+ALL = ('dub', 'hdr')  # kinds that are certain enough to repair without looking at each
+REST = 3  # days before fix-all searches again for what it did not find
 LANGUAGES = {v: k for k, vs in ch.CODES.items() for v in vs.split() if k != 'Portuguese (Brazil)'}
 
 
@@ -246,6 +249,10 @@ def radarr_film(number, dry):
     ch.stop('Radarr did not find the file this film has, so it cannot replace it. Nothing else was changed.')
 
 
+class NoAnswer(SystemExit):
+    """A service did not answer, so this says nothing about the film"""
+
+
 def replace(number, want, dry):
     m = radarr_film(number, dry)
     print(f'{m["title"]} ({m["year"]}): asking the indexers, this takes up to 2 minutes')
@@ -254,7 +261,7 @@ def replace(number, want, dry):
     try:
         releases = arr('radarr', f'/release?movieId={m["id"]}', wait=180)
     except (OSError, ValueError) as e:
-        ch.stop(f'The search failed: {e}')
+        raise NoAnswer(f'The search failed: {e}')
     good = list({r['title'].casefold(): r for r in sorted((r for r in releases if usable(r, want)), key=lambda r: rank(r, want))}.values())[::-1]  # the best of equal names
     print(f'{len(releases)} found, {len(good)} could be right')
     if not good:
@@ -276,6 +283,17 @@ def replace(number, want, dry):
 
 def finish(m, before, want):
     """Wait for the download, look at it, and put it in the place of the old file."""
+    try:
+        return wait_for(m, before, want)
+    except KeyboardInterrupt:  # Stop was pressed: Radarr would take the file later, without anybody looking at it
+        for q in arr('radarr', '/queue?pageSize=1000')['records']:
+            if q.get('movieId') == m['id']:
+                arr('radarr', f'/queue/{q["id"]}?removeFromClient=true&blocklist=false&skipRedownload=true', 'DELETE')
+                print('  The download was taken out again')
+        raise
+
+
+def wait_for(m, before, want):
     end, entry = time.time() + WAIT, None
     while time.time() < end:
         time.sleep(4)
@@ -334,13 +352,54 @@ def fix(name, dry=False):
     ch.stop(f'There is nothing to repair for {name}')
 
 
-def hide(name):
+def fix_all(kind, dry=False, now=None):
+    """Repair everything of one kind, one after the other: the indexers and the debrid service do not like many questions at once."""
+    now = now or dt.datetime.now()
+    found = listing()
+    print('\n'.join(found['notes']), end='\n' if found['notes'] else '')
+    old = lambda day: (now - dt.datetime.fromisoformat(day)).total_seconds() >= REST * 86400
+    tried, every = saved().get('tried', {}), [x for x in found['items'] if x['kind'] == kind and x['fix']]
+    todo = [x for x in every if x['id'] not in tried or old(tried[x['id']])]
+    print(f'{len(todo)} to do' + (f'; {len(every) - len(todo)} were not found in the last {REST} days and wait' if len(todo) < len(every) else ''))
+    good, bad, silent = [], [], 0
+    try:
+        for n, x in enumerate(todo, 1):
+            print(f'\n[{n} of {len(todo)}] {x["title"]}')
+            try:
+                fix(x['id'], dry)
+                good.append(x['title'])
+                silent = 0
+            except (NoAnswer, OSError, ValueError, KeyError) as e:  # a service, not the film: it may be tried again at once
+                print(f'  It did not work: {e}')
+                bad.append(x['title'])
+                silent += 1
+                if silent == 3:
+                    print('\nThree in a row did not work, so this stops here. Is Radarr running?')
+                    break
+            except SystemExit as e:
+                print(f'  {e}')
+                bad.append(x['title'])
+                silent = 0
+                if not dry:
+                    keep(lambda s: s.update(tried={**{k: d for k, d in s.get('tried', {}).items() if not old(d)}, x['id']: now.isoformat(timespec='seconds')}))
+    except KeyboardInterrupt:
+        print('\nStopped. Press the button again to go on with the rest.')
+    print(f'\n{len(good)} ' + ('could be repaired' if dry else 'repaired') + (f', {len(bad)} not: ' + ', '.join(bad) if bad else ''))
+    if good and not dry:
+        print('The channels take the new files by themselves when the timer "Put replaced files on the channels" is on.')
+
+
+def keep(change):
     old = saved()
-    old['hidden'] = [] if name is None else sorted({*old.get('hidden', []), name})
+    change(old)
     part = f'{SAVED}.{os.getpid()}.part'
     with open(part, 'w') as f:
         json.dump(old, f, indent=1)
     os.replace(part, SAVED)
+
+
+def hide(name):
+    keep(lambda s: s.update(hidden=[] if name is None else sorted({*s.get('hidden', []), name})))
     print('They are back.' if name is None else 'Hidden.')
 
 
@@ -354,6 +413,8 @@ def main(args):
         return print('\n'.join(found['notes'] + [f'{len(found["items"])} things, {found["hidden"]} hidden']))
     if args and args[0] == 'fix' and len(args) in (2, 3) and args[2:] in ([], ['try']):
         return fix(args[1], bool(args[2:]))
+    if args and args[0] == 'fix-all' and len(args) in (2, 3) and args[1] in ALL and args[2:] in ([], ['try']):
+        return fix_all(args[1], bool(args[2:]))
     if args and args[0] == 'hide':  # the app sends the id through the input
         name = args[1] if len(args) == 2 else json.load(sys.stdin).get('id')
         return hide(name) if isinstance(name, str) and name else ch.stop('Which one?')
@@ -362,5 +423,15 @@ def main(args):
     ch.stop('Usage:\n' + __doc__.split('\n\n')[1])
 
 
+def stopped(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # once is enough: the cleaning up must finish
+    raise KeyboardInterrupt
+
+
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    sys.stdout.reconfigure(line_buffering=True)
+    signal.signal(signal.SIGTERM, stopped)
+    try:
+        main(sys.argv[1:])
+    except KeyboardInterrupt:
+        sys.exit('Stopped.')

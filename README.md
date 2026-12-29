@@ -37,7 +37,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 | **Dashboard** | See processor and memory use of every container, heat, disk, battery, graphics card, and how many people are watching. Start, stop and restart containers |
 | **Channels** | A TV guide of every Tunarr channel: what is on, who is watching, watch or stop it. Also design channels: which shows or films, how often, at what time of the day or year, when the breaks come and what fills them |
 | **Library** | Search for films and shows, request them, follow requests and downloads, and see what you have and what is missing |
-| **Needs attention** | Films no channel can show, missing dubs, files that are another film, and stuck downloads, each with a button to repair it. The tab appears at the top, in red, only when there is something new; what you looked at before stays reachable from the Dashboard |
+| **Needs attention** | Films no channel can show, missing dubs, files that are another film, and stuck downloads, each with a button to repair it, and one for all films with the wrong sound. The tab appears at the top, in red, only when there is something new; what you looked at before stays reachable from the Dashboard |
 | **Automation** | Make your own: when a film arrives, at a time, or when a server stops answering, run the steps you choose ([docs/automations.md](docs/automations.md)). Also turn the included nightly and weekly jobs on or off |
 | **Indexers** | The sites Prowlarr searches: add one from its catalogue of over 600, test, change, turn off or delete |
 | **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |

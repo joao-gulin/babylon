@@ -490,6 +490,29 @@
     }
    ],
    "confirm": "This can replace the file of a film, or remove a download. Continue?"
+  },
+  {
+   "id": "attention-fix-all",
+   "group": "Library",
+   "name": "Repair all of one kind",
+   "about": "Gets better files for films, one after the other. What it does not find is searched again after three days.",
+   "command": [
+    "scripts/attention.py",
+    "fix-all",
+    "{kind}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "kind",
+     "label": "What: dub (wrong sound) or hdr (too heavy)",
+     "choices": [
+      "dub",
+      "hdr"
+     ]
+    }
+   ],
+   "confirm": "This can replace the files of many films, and takes minutes for each. Continue?"
   }
  ],
  "timers": [

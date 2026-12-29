@@ -10,12 +10,12 @@ async function loadAttention() {
   if (text) { attention = JSON.parse(text); drawAttention(); } else $('#attentionnote').textContent = '';
 }
 function drawAttention() {
-  const { items, notes, hidden } = attention, task = catalog.tasks.find(t => t.id === 'attention-fix'), open = new Set([...document.querySelectorAll('#attentionlist details[open]')].map(d => d.dataset.kind));
+  const { items, notes, hidden } = attention, task = catalog.tasks.find(t => t.id === 'attention-fix'), all = catalog.tasks.find(t => t.id === 'attention-fix-all'), open = new Set([...document.querySelectorAll('#attentionlist details[open]')].map(d => d.dataset.kind));
   $('#attentionnote').textContent = [items.length ? `${items.length} things` : 'Nothing needs attention.', ...notes].join('\n');
   $('#attentionhidden').hidden = !hidden; $('#attentionhidden').textContent = `Show ${hidden} hidden again`;
   refill($('#attentionlist'), ...KINDS.flatMap(([kind, title]) => {
     const list = items.filter(x => x.kind === kind); if (!list.length) return [];
-    const box = el('details', { open: attention.drawn ? open.has(kind) : list.length <= 10 }, el('summary', { textContent: `${title}: ${list.length}` }), ...list.map(attentionRow(task))); box.dataset.kind = kind; return [box];
+    const box = el('details', { open: attention.drawn ? open.has(kind) : list.length <= 10 }, el('summary', { textContent: `${title}: ${list.length}` }), ...fixAll(all, kind, list), ...list.map(attentionRow(task))); box.dataset.kind = kind; return [box];
   }));
   attention.drawn = true; showAttention();
 }
@@ -41,6 +41,16 @@ async function lookQuietly() {
 }
 setInterval(lookQuietly, 30 * 60000);
 $('#attentionknown button').onclick = () => go('attention');
+// One after the other, for the kinds the script is sure about
+const fixAll = (task, kind, list) => {
+  const n = list.filter(x => x.fix).length;
+  if (!task || n < 2 || !task.fields[0].choices.includes(kind)) return [];
+  const b = el('button', { textContent: `Fix all ${n}`, onclick: async () => {
+    if (!await ask(`Look for a better file for ${n} films, one after the other? This can take hours. A file is replaced only when the new one is right, also in Jellyfin. You can stop at any time and go on later.`)) return;
+    await runTask(task, { kind }, true); loadAttention();
+  } });
+  b.dataset.key = 'all' + kind; return [el('div', { className: 'row' }, b)];
+};
 const attentionRow = task => x => {
   const buttons = el('div', { className: 'row' }), button = (label, act) => { const b = el('button', { textContent: label, onclick: act }); b.dataset.key = x.id + label; b.setAttribute('aria-label', `${label}: ${x.title}`); buttons.append(b); };
   const gone = () => { attention.items = attention.items.filter(y => y.id !== x.id); drawAttention(); };
