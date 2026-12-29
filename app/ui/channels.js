@@ -30,7 +30,8 @@ function drawChannels(list) {
     const edit = el('button', { textContent: 'Edit', onclick: () => editChannel(id, s) }); edit.dataset.key = id + 'edit';
     return el('div', { className: 'card' }, el('h3', { textContent: `${s.number}  ${s.name}` }), el('p', { textContent: what.length > 140 ? what.slice(0, 139) + '…' : what }),
       el('span', { className: 'dot ' + (taken ? 'bad' : changed ? 'warn' : on ? 'good' : ''), textContent: !library ? 'Checking' : taken ? `Number ${s.number} is used by ${there.name}` : changed ? `On air as ${mine.number} ${mine.name}. Apply look to change it` : on ? 'On air' : 'Not built yet' }),
-      el('div', { className: 'row' }, edit, run('preview', 'Preview'), run('cards', 'Draw cards'), run('build', on ? 'Rebuild' : 'Build'), ...(on ? [...(s.kind === 'movies' ? [run('continue', 'Plan ahead')] : []), run('look', 'Apply look'), run('clips', 'New clips'), ...(s.tunarr_id ? [run('restore', 'Put back')] : []), run('remove', 'Take off air')] : [])));
+      el('div', { className: 'row' }, edit, run('preview', 'Preview'), on && s.kind === 'movies' ? run('continue', 'Plan ahead') : run('build', on ? 'Rebuild' : 'Build'),
+        menu(s.name, ...(on && s.kind === 'movies' ? [run('build', 'Rebuild')] : []), run('cards', 'Draw cards'), ...(on ? [run('look', 'Apply look'), run('clips', 'New clips'), ...(s.tunarr_id ? [run('restore', 'Put back')] : []), run('remove', 'Take off air')] : []))));
   });
   // Channels in Tunarr without a settings file, for example from before Babylon
   const known = new Set(list.map(({ settings: s }) => s && onAir(s)));

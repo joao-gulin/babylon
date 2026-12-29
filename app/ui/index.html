@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><title>Babylon</title><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="style.css"></head>
 <body>
 <nav aria-label="Sections">
-  <h1>Babylon</h1>
+  <div class="brand"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M24 8h16v16h10v16h10v16H42V44a10 10 0 0 0-20 0v12H4V40h10V24h10z"/></svg>Babylon</div>
   <button data-view="first" hidden>Start here</button>
   <button data-view="dashboard" aria-current="page">Dashboard</button>
   <button data-view="media">Library</button>
@@ -19,6 +19,7 @@
   <p id="project"></p>
 </nav>
 <main>
+  <h1 id="pagetitle"></h1>
   <p id="error" role="alert" hidden></p>
   <p id="next" hidden><span></span> <button>Show the steps</button></p>
   <section id="first" hidden>
@@ -68,8 +69,7 @@
       <select name="kind" aria-label="Kind"><option value="shows">Shows</option><option value="movies">Films</option></select><button>Create</button></form>
   </section>
   <section id="attention" hidden>
-    <div class="guidehead"><h2>Needs attention</h2><button id="attentionagain">Check again</button></div>
-    <p class="muted">Films no channel can show, missing dubs, wrong files and stuck downloads. A better file is downloaded and looked at first; the old one goes only when the new one is right.</p>
+    <div class="guidehead"><p class="muted">Films no channel can show, missing dubs, wrong files and stuck downloads. A better file is downloaded and looked at first; the old one goes only when the new one is right.</p><button id="attentionagain">Check again</button></div>
     <p id="attentionnote" class="muted" role="status"></p><div id="attentionlist"></div><p><button id="attentionhidden" hidden></button></p>
   </section>
   <section id="indexers" hidden>
@@ -125,6 +125,7 @@
 <dialog id="program"><h2></h2><p class="muted"></p><p class="about"></p><footer><button value="close">Close</button><button class="primary">Watch channel</button></footer></dialog>
 <div id="popups" role="status" aria-label="What Sonarr and Radarr are doing"></div>
 <div id="tip" role="tooltip" hidden></div>
+<script src="icons.js"></script>
 <script src="app.js"></script>
 <script src="logs.js"></script>
 <script src="channels.js"></script>

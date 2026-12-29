@@ -1,4 +1,4 @@
-<p align="center"><img src="app/src-tauri/icons/128x128.png" width="96" alt=""></p>
+<p align="center"><img src="docs/images/logo.svg" width="72" alt=""></p>
 <h1 align="center">Babylon</h1>
 <p align="center">A desktop app for running your own TV station at home.<br>Every show and film you have, on channels you design.</p>
 
@@ -219,7 +219,7 @@ Use only sites and files you have the right to use.
 3. Add shows to a group. With several groups, each gets its share of the airtime. For films, choose genres and years.
 4. Save, then press **Preview** to see what would be on the channel.
 5. Press **Build**. The channel is now in Tunarr with a schedule for 30 days.
-6. Press **Draw cards** for simple "Back in a moment", "We're back" and "Tonight" cards, then **New clips**.
+6. Under the **…** button of the channel, press **Draw cards** for simple "Back in a moment", "We're back" and "Tonight" cards, then **New clips**.
 7. To add ads, promos and bumps, put `.mp4` files in `/srv/media/channels/NAME/ads`, `promos` and `bumps`, and press **New clips**.
 
 A break then runs like on real TV: *back in a moment*, *tonight*, ads and promos, *we're back*.

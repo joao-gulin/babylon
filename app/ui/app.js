@@ -1,7 +1,7 @@
 'use strict';
 const { invoke, Channel } = window.__TAURI__.core;
 const $ = s => document.querySelector(s);
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); if (tag === 'button' && props.textContent) e.prepend(...buttonIcon(props.textContent)); e.append(...kids); return e; };
 const size = b => b >= 1e12 ? (b / 1099511627776).toFixed(1) + ' TB' : b >= 1e9 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
 
 let catalog = { services: [], tasks: [], timers: [] };
@@ -23,6 +23,15 @@ function ask(question) {
   // The close event comes late: one from the question before must not answer this one
   return new Promise(done => { const closed = () => { if (d.open) return; d.removeEventListener('close', closed); done(d.returnValue === 'yes'); }; d.addEventListener('close', closed); });
 }
+// Buttons that are seldom needed, behind one button
+function menu(name, ...buttons) {
+  const head = el('summary', { title: 'More' }, icon('more')); head.setAttribute('aria-label', `More for ${name}`);
+  const box = el('details', { className: 'menu' }, head, el('div', {}, ...buttons));
+  box.onclick = e => { if (e.target.closest('button')) box.open = false; };
+  box.onkeydown = e => { if (e.key === 'Escape') { box.open = false; head.focus(); } };
+  return box;
+}
+document.addEventListener('click', e => { for (const m of document.querySelectorAll('.menu[open]')) if (!m.contains(e.target)) m.open = false; });
 // Refreshing must not move the keyboard focus off a button
 function refill(box, ...kids) {
   const key = box.contains(document.activeElement) && document.activeElement.dataset.key;
@@ -32,7 +41,7 @@ function refill(box, ...kids) {
 
 // ---- dashboard
 function tile(label, value, note, part, warn) {
-  const t = el('div', { className: 'tile' }, el('span', { className: 'muted', textContent: label }), el('b', { textContent: value }),
+  const t = el('div', { className: 'tile' }, el('span', { className: 'muted' }, ...(TILE_ICONS[label] ? [icon(TILE_ICONS[label])] : []), label), el('b', { textContent: value }),
     el('small', { className: warn ? 'dot warn' : '', textContent: note || '' }));
   if (part != null) { const bar = el('i'); bar.style.width = Math.min(100, Math.max(0, part * 100)) + '%'; t.append(el('div', { className: 'meter' }, bar)); }
   return t;
@@ -87,7 +96,7 @@ function drawContainers() {
   refill($('#containers'), ...catalog.services.map(s => {
     const c = last.containers.find(c => c.service === s.id), st = c && last.stats.find(x => x.name === c.name), up = c?.state === 'running';
     const [cls, text] = busy.has(s.id) ? ['warn', 'Working…'] : state(c, last.health[s.id], s.health);
-    const b = (label, fn) => { const x = el('button', { textContent: label, disabled: busy.has(s.id), onclick: fn }); x.dataset.key = s.id + label; x.setAttribute('aria-label', `${label} ${s.name}`); return x; };
+    const b = (label, fn) => { const x = el('button', { className: 'only', textContent: label, title: label, disabled: busy.has(s.id), onclick: fn }); x.dataset.key = s.id + label; x.setAttribute('aria-label', `${label} ${s.name}`); return x; };
     const buttons = el('td', {}, b('Logs', () => openLogs(s.id)));
     if (up) buttons.append(b('Restart', () => action(s, 'restart')), b('Stop', () => action(s, 'stop'))); else buttons.append(b('Start', () => action(s, 'start')));
     return el('tr', {}, el('td', { title: c?.image || '' }, s.name, el('small', { textContent: s.about })), el('td', {}, el('span', { className: 'dot ' + cls, textContent: text })),
@@ -200,7 +209,7 @@ function debridRow(s) {
     e.preventDefault(); if (!await ask(`Connect ${s.name}? ${restart}`)) return;
     send.disabled = true; send.textContent = 'Checking…'; problem.textContent = '';
     try { await invoke('connect_debrid', { id: s.id, key: input.value }); input.value = ''; input.blur(); await loadDebrids(); loadSteps(); } catch (x) { problem.textContent = x; }
-    send.disabled = false; send.textContent = 'Connect';
+    send.disabled = false; relabel(send, 'Connect');
   };
   const row = el('div', { className: 'row' });
   if (s.connected) row.append(el('button', { textContent: 'Change key', onclick: () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); } }), el('button', { textContent: 'Disconnect', onclick: async () => {
@@ -244,15 +253,15 @@ $('#settings').onsubmit = async e => {
 };
 $('#folder').onsubmit = async e => { e.preventDefault(); if (await attempt('folder', async () => { await invoke('set_project_dir', { dir: e.target.dir.value }); return true; })) start(); };
 $('#showlogins').onclick = async e => {
-  const box = $('#logins'); if (box.children.length) { box.replaceChildren(); e.target.textContent = 'Show passwords'; return; }
+  const box = $('#logins'); if (box.children.length) { box.replaceChildren(); relabel(e.target, 'Show passwords'); return; }
   const l = await attempt('logins', () => invoke('logins')); if (!l) return;
-  box.append(...Object.keys(l).sort().flatMap(k => [el('dt', { textContent: k.replaceAll('_', ' ') }), el('dd', { textContent: l[k] })])); e.target.textContent = 'Hide passwords';
+  box.append(...Object.keys(l).sort().flatMap(k => [el('dt', { textContent: k.replaceAll('_', ' ') }), el('dd', { textContent: l[k] })])); relabel(e.target, 'Hide passwords');
 };
 
 // ---- start
 function go(name) {
   if (view === 'logs' && name !== 'logs') stopLogs();
-  view = name;
+  view = name; $('#pagetitle').textContent = name === 'first' ? '' : document.querySelector(`nav [data-view=${name}]`).textContent; $('main').scrollTop = 0;
   for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   if (name === 'automation') { loadTimers(); loadAutomations(); } if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); loadHolidays(); } if (name === 'attention' && !attention) loadAttention(); if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
@@ -265,7 +274,7 @@ async function start() {
   $('#project').textContent = root; $('#folder').dir.value = root;
   const c = await attempt('catalog', () => invoke('catalog')); if (!c) return;
   catalog = c;
-  $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; return b; }));
+  $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; b.append(icon('external')); return b; }));
   drawTasks(); drawContainers(); drawLogPicker(); await loadSteps(true); go(view); offerNvidia();
   clearInterval(timer); timer = setInterval(() => { refresh(); loadSteps(); if (view === 'automation') { loadTimers(); loadAutomations(); } }, EVERY);
 }

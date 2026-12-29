@@ -22,7 +22,7 @@ A channel is one file: `channels/NAME.json`. The app's **Channels** page edits i
 ## Channels from before Babylon
 The **Channels** page also lists the channels in Tunarr that have no settings file. **Edit in Babylon** (`adopt`) writes one from what Tunarr has: its shows with their share of the airtime or its list of films, the breaks, the clip folders, languages and encoding. Nothing changes in Tunarr yet. The output says what Babylon cannot copy, such as fixed hours.
 
-- **Apply look** changes the name, number, logo, sound and encoding. Every programme keeps its time.
+- **Apply look** (under the **…** button, like the other steps you seldom need) changes the name, number, logo, sound and encoding. Every programme keeps its time.
 - **Build** makes a new schedule from the file, like for any other channel.
 - **Put back** undoes both. Before its first change, Babylon keeps the channel and its schedule in `backups/channels/`. The programmes come back; Tunarr's schedule editor starts empty.
 

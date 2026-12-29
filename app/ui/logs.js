@@ -99,4 +99,4 @@ function openLogs(id) { // from the dashboard: only this one
 }
 $('#logfilter').oninput = $('#logbad').onchange = () => { for (const t of terminals.values()) redraw(t); };
 $('#logclear').onclick = () => { for (const t of terminals.values()) { t.lines = []; t.bad = 0; redraw(t); drawCount(t); } };
-$('#logpause').onclick = e => { paused = !paused; e.target.textContent = paused ? 'Continue' : 'Pause'; if (!paused) for (const t of terminals.values()) flush(t); };
+$('#logpause').onclick = e => { paused = !paused; relabel(e.target, paused ? 'Continue' : 'Pause'); if (!paused) for (const t of terminals.values()) flush(t); };
