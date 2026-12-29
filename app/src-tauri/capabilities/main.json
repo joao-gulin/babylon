@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Only the control panel window may use these. Service windows (svc-*) must never be added.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-project-info", "allow-set-project-dir", "allow-catalog", "allow-containers", "allow-stats",
+    "allow-health", "allow-host", "allow-container-action", "allow-open-service",
+    "allow-run-task", "allow-stop-task", "allow-timers", "allow-timer-action", "allow-setup-checks",
+    "allow-save-settings", "allow-logins", "allow-follow-logs", "allow-channels",
+    "allow-save-channel", "allow-library"
+  ]
+}

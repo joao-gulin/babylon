@@ -1,0 +1,394 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod catalog;
+mod channels;
+mod settings;
+mod system;
+
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    fs,
+    io::{BufRead, BufReader},
+    os::unix::process::CommandExt,
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::Mutex,
+    thread,
+};
+use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+
+#[derive(Default)]
+struct App {
+    root: Mutex<Option<PathBuf>>,
+    cpu: Mutex<Option<(u64, u64)>>,
+    /// Running tasks: id -> process group; 0 while starting
+    tasks: Mutex<HashMap<String, u32>>,
+}
+
+impl App {
+    fn root(&self) -> Result<PathBuf, String> {
+        self.root.lock().unwrap().clone().ok_or_else(|| "Choose the project folder in Setup first".into())
+    }
+    fn service(&self, id: &str) -> Result<catalog::Service, String> {
+        catalog::load(&self.root()?)?.services.into_iter().find(|s| s.id == id).ok_or_else(|| format!("Unknown service {id}"))
+    }
+}
+
+type Answer<T> = Result<T, String>;
+
+fn saved_dir(app: &AppHandle) -> Answer<PathBuf> {
+    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("project-dir"))
+}
+
+#[tauri::command(async)]
+fn project_info(app: State<App>) -> Option<PathBuf> {
+    app.root.lock().unwrap().clone()
+}
+
+#[tauri::command(async)]
+fn set_project_dir(handle: AppHandle, app: State<App>, dir: PathBuf) -> Answer<()> {
+    let dir = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !settings::is_project(&dir) {
+        return Err(format!("{} has no compose.yaml and catalog.json", dir.display()));
+    }
+    let file = saved_dir(&handle)?;
+    fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(file, dir.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+    *app.root.lock().unwrap() = Some(dir);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn catalog(app: State<App>) -> Answer<catalog::Catalog> {
+    catalog::load(&app.root()?)
+}
+
+#[tauri::command(async)]
+fn containers(app: State<App>) -> Answer<Vec<system::Container>> {
+    system::containers(&app.root()?)
+}
+
+#[tauri::command(async)]
+fn stats(app: State<App>) -> Answer<Vec<system::Stat>> {
+    system::stats(&app.root()?)
+}
+
+/// Which web pages answer: service -> HTTP status, or null when there is no answer
+#[tauri::command(async)]
+fn health(app: State<App>) -> Answer<HashMap<String, Option<u16>>> {
+    let services = catalog::load(&app.root()?)?.services;
+    let checks: Vec<_> = services.into_iter().filter_map(|s| {
+        let url = format!("{}{}", s.url?.trim_end_matches('/'), s.health?);
+        Some(thread::spawn(move || (s.id, system::get(&url).map(|r| r.0))))
+    }).collect();
+    Ok(checks.into_iter().filter_map(|c| c.join().ok()).collect())
+}
+
+#[tauri::command(async)]
+fn host(app: State<App>) -> Answer<system::Host> {
+    let mut host = system::host(&app.root()?);
+    if let Some(now) = system::cpu_times() {
+        if let Some(before) = app.cpu.lock().unwrap().replace(now) {
+            let total = now.1.saturating_sub(before.1);
+            if total > 0 {
+                host.cpu = Some(100.0 * now.0.saturating_sub(before.0) as f64 / total as f64);
+            }
+        }
+    }
+    Ok(host)
+}
+
+#[tauri::command(async)]
+fn container_action(app: State<App>, service: String, action: String) -> Answer<()> {
+    let id = app.service(&service)?.id;
+    let args: &[&str] = match action.as_str() {
+        "start" => &["docker", "compose", "up", "-d", "--no-recreate"],
+        "stop" => &["docker", "compose", "stop"],
+        "restart" => &["docker", "compose", "restart"],
+        _ => return Err(format!("Unknown action {action}")),
+    };
+    system::run(&app.root()?, 120, &[args, &[&id]].concat()).map(|_| ())
+}
+
+/// Open a service's page in its own window. Its label is in no capability, so it cannot call this app.
+#[tauri::command]
+async fn open_service(handle: AppHandle, service: String) -> Answer<()> {
+    let s = handle.state::<App>().service(&service)?;
+    let label = format!("svc-{}", s.id);
+    if let Some(window) = handle.get_webview_window(&label) {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let url: tauri::Url = s.url.ok_or("This service has no page")?.parse().map_err(|_| "Bad address in catalog.json")?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Only http and https pages can be opened".into());
+    }
+    WebviewWindowBuilder::new(&handle, label, WebviewUrl::External(url))
+        .title(format!("{} - Babylon", s.name))
+        .inner_size(1280.0, 860.0)
+        .build().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "lowercase")]
+enum Output {
+    Line(String),
+    /// Exit code; null when stopped
+    End(Option<i32>),
+}
+
+#[tauri::command(async)]
+fn run_task(app: State<App>, id: String, values: HashMap<String, String>, output: Channel<Output>) -> Answer<()> {
+    let root = app.root()?;
+    let task = catalog::load(&root)?.tasks.into_iter().find(|t| t.id == id).ok_or("Unknown task")?;
+    let mut args = catalog::arguments(&task, &values)?;
+    // For programs that change folder, like pkexec
+    for arg in args.iter_mut().filter(|a| a.starts_with("{root}/")) {
+        *arg = arg.replacen("{root}", &root.to_string_lossy(), 1);
+    }
+    run_once(&app, &root, &id, &args, &output)
+}
+
+/// Follow a container's log until stop_task("log:" + pane), or until the container stops.
+/// "since" is a Unix time: after a restart it skips what was already shown.
+#[tauri::command(async)]
+fn follow_logs(app: State<App>, service: String, pane: String, since: Option<u64>, output: Channel<Output>) -> Answer<()> {
+    let id = app.service(&service)?.id;
+    let mut args: Vec<String> = ["docker", "compose", "logs", "--follow", "--no-color", "--no-log-prefix", "--tail", "300"].map(String::from).into();
+    if let Some(time) = since {
+        args.extend(["--since".into(), time.to_string()]);
+    }
+    args.push(id);
+    run_once(&app, &app.root()?, &format!("log:{pane}"), &args, &output)
+}
+
+/// Run to the end and stream the output. One run per id at a time.
+fn run_once(app: &App, root: &PathBuf, id: &str, args: &[String], output: &Channel<Output>) -> Answer<()> {
+    {
+        let mut tasks = app.tasks.lock().unwrap();
+        if tasks.contains_key(id) {
+            return Err("This is already running".into());
+        }
+        tasks.insert(id.into(), 0);
+    }
+    let result = stream(app, root, id, args, output);
+    app.tasks.lock().unwrap().remove(id);
+    let _ = output.send(Output::End(result?));
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn channels(app: State<App>) -> Answer<Vec<channels::Channel>> {
+    Ok(channels::list(&app.root()?))
+}
+
+#[tauri::command(async)]
+fn save_channel(app: State<App>, id: String, settings: serde_json::Value) -> Answer<()> {
+    channels::save(&app.root()?, &id, &settings)
+}
+
+/// Shows, genres and encoding profiles that a channel can use, from Tunarr
+#[tauri::command(async)]
+fn library(app: State<App>) -> Answer<serde_json::Value> {
+    let text = system::run(&app.root()?, 60, &["python3", "scripts/channel.py", "library", "--json"])?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+fn stream(app: &App, root: &PathBuf, id: &str, args: &[String], output: &Channel<Output>) -> Answer<Option<i32>> {
+    let (reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
+    let mut command = Command::new(&args[0]);
+    command.args(&args[1..]).current_dir(root).env("PYTHONUNBUFFERED", "1").stdin(Stdio::null())
+        .stdout(writer.try_clone().map_err(|e| e.to_string())?).stderr(writer)
+        .process_group(0); // so that Stop also ends what the script started
+    let mut child = command.spawn().map_err(|e| format!("{}: {e}", args[0]))?;
+    drop(command); // closes our copy of the pipe, or reading would never end
+    // CANCELLED: Stop was pressed before the program had started
+    if app.tasks.lock().unwrap().insert(id.into(), child.id()) == Some(CANCELLED) {
+        stop_group(child.id());
+    }
+    let mut reader = BufReader::new(reader);
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+        let text = String::from_utf8_lossy(&line);
+        // Progress bars redraw one line with \r: keep the last state
+        let text = text.trim_end().rsplit('\r').next().unwrap_or("").to_string();
+        let _ = output.send(Output::Line(text));
+        line.clear();
+    }
+    child.wait().map(|s| s.code()).map_err(|e| e.to_string())
+}
+
+const CANCELLED: u32 = 1; // never the number of a program we start
+
+fn stop_group(pid: u32) {
+    if pid > 1 {
+        let _ = Command::new("kill").args(["-TERM", "--", &format!("-{pid}")]).status();
+    }
+}
+
+#[tauri::command(async)]
+fn stop_task(app: State<App>, id: String) {
+    let mut tasks = app.tasks.lock().unwrap();
+    if let Some(pid) = tasks.get_mut(&id) {
+        if *pid == 0 {
+            *pid = CANCELLED;
+        }
+        stop_group(*pid);
+    }
+}
+
+#[derive(Serialize)]
+struct TimerState {
+    id: String,
+    installed: bool,
+    enabled: bool,
+    running: bool,
+    failed: bool,
+    next: String,
+    last: String,
+}
+
+#[tauri::command(async)]
+fn timers(app: State<App>) -> Answer<Vec<TimerState>> {
+    let root = app.root()?;
+    let show = |unit: &str, keys: &str| -> HashMap<String, String> {
+        system::run(&root, 5, &["systemctl", "--user", "show", unit, "-p", keys]).unwrap_or_default()
+            .lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect()
+    };
+    Ok(catalog::load(&root)?.timers.into_iter().map(|t| {
+        let timer = show(&format!("{}.timer", t.id), "LoadState,ActiveState,NextElapseUSecRealtime,LastTriggerUSec");
+        let service = show(&format!("{}.service", t.id), "ActiveState,Result");
+        let get = |m: &HashMap<String, String>, k: &str| m.get(k).cloned().unwrap_or_default();
+        TimerState {
+            installed: get(&timer, "LoadState") == "loaded",
+            enabled: get(&timer, "ActiveState") == "active",
+            running: get(&service, "ActiveState") == "activating",
+            failed: !matches!(get(&service, "Result").as_str(), "success" | ""),
+            next: get(&timer, "NextElapseUSecRealtime"),
+            last: get(&timer, "LastTriggerUSec"),
+            id: t.id,
+        }
+    }).collect())
+}
+
+#[tauri::command(async)]
+fn timer_action(app: State<App>, id: String, action: String) -> Answer<()> {
+    let root = app.root()?;
+    if !catalog::load(&root)?.timers.iter().any(|t| t.id == id) {
+        return Err(format!("Unknown timer {id}"));
+    }
+    let (timer, service) = (format!("{id}.timer"), format!("{id}.service"));
+    let args: &[&str] = match action.as_str() {
+        "enable" => &["enable", "--now", &timer],
+        "disable" => &["disable", "--now", &timer],
+        "run" => &["start", "--no-block", &service],
+        _ => return Err(format!("Unknown action {action}")),
+    };
+    system::run(&root, 20, &[&["systemctl", "--user"], args].concat()).map(|_| ())
+}
+
+#[derive(Serialize)]
+struct Check {
+    name: String,
+    ok: bool,
+    help: String,
+}
+
+#[derive(Serialize)]
+struct Setup {
+    checks: Vec<Check>,
+    /// Current .env values. The TorBox key is only "set" or empty.
+    values: HashMap<String, String>,
+    render_devices: Vec<String>,
+}
+
+#[tauri::command(async)]
+fn setup_checks(app: State<App>) -> Answer<Setup> {
+    let root = app.root()?;
+    let env = fs::read_to_string(root.join(".env")).unwrap_or_default();
+    let check = |name: &str, ok: bool, help: &str| Check { name: name.into(), ok, help: help.into() };
+    let docker = system::run(&root, 10, &["docker", "info", "--format", "{{.ServerVersion}}"]);
+    let mut render_devices: Vec<String> = fs::read_dir("/dev/dri").into_iter().flatten().flatten()
+        .map(|d| d.path().to_string_lossy().into_owned()).filter(|p| p.contains("renderD")).collect();
+    render_devices.sort();
+    let device = settings::get(&env, "RENDER_DEVICE").unwrap_or_else(|| "/dev/dri/renderD129".into());
+    let media = ["shows", "movies", "torbox"].iter().all(|d| PathBuf::from("/srv/media").join(d).is_dir());
+    let checks = vec![
+        check("Docker works without sudo", docker.is_ok(), "Install Docker, run \"System setup\", then log out and in"),
+        check("Docker Compose", system::run(&root, 10, &["docker", "compose", "version"]).is_ok(), "Install the Docker Compose plugin"),
+        check("TorBox key", settings::get(&env, "TORBOX_API_KEY").is_some(), "Fill it in below"),
+        check("Graphics device", render_devices.contains(&device), &format!("{device} does not exist: choose another below")),
+        check("Media folders in /srv/media", media, "Run \"System setup\""),
+        check("Services are configured", root.join("config/logins.json").is_file(), "Run \"Configure the services\""),
+        check("ffmpeg, for clips and bumps", system::run(&root, 5, &["ffmpeg", "-version"]).is_ok(), "Install ffmpeg"),
+    ];
+    let mut values: HashMap<String, String> = settings::KEYS.iter()
+        .filter_map(|k| Some((k.to_string(), settings::get(&env, k)?))).collect();
+    if let Some(v) = values.get_mut("TORBOX_API_KEY") {
+        *v = "set".into();
+    }
+    Ok(Setup { checks, values, render_devices })
+}
+
+#[tauri::command(async)]
+fn save_settings(app: State<App>, values: HashMap<String, String>) -> Answer<()> {
+    use std::os::unix::fs::MetadataExt;
+    let root = app.root()?;
+    let path = root.join(".env");
+    let mut text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!(".env: {e}")), // never replace a file we could not read
+    };
+    for (key, value) in values.iter().filter(|(_, v)| !v.trim().is_empty()) {
+        text = settings::set(&text, key, value.trim())?;
+    }
+    // The apps must own their files, and Jellyfin needs the group that owns the graphics device
+    if let Ok(me) = fs::metadata(&root) {
+        if settings::get(&text, "PUID").is_none() { text = settings::set(&text, "PUID", &me.uid().to_string())?; }
+        if settings::get(&text, "PGID").is_none() { text = settings::set(&text, "PGID", &me.gid().to_string())?; }
+    }
+    if let Some(device) = settings::get(&text, "RENDER_DEVICE").and_then(|d| fs::metadata(d).ok()) {
+        text = settings::set(&text, "RENDER_GID", &device.gid().to_string())?;
+    }
+    settings::write_private(&path, &text).map_err(|e| format!(".env: {e}"))
+}
+
+/// The passwords the setup scripts made, for signing in. Read only when the user asks.
+#[tauri::command(async)]
+fn logins(app: State<App>) -> Answer<HashMap<String, String>> {
+    let text = fs::read_to_string(app.root()?.join("config/logins.json")).map_err(|e| format!("logins.json: {e}"))?;
+    let all: HashMap<String, serde_json::Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    Ok(all.into_iter().filter(|(k, _)| k.ends_with("_user") || k.ends_with("_password") || k == "decypharr_token")
+        .filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .manage(App::default())
+        .setup(|app| {
+            let saved = saved_dir(app.handle())?;
+            *app.state::<App>().root.lock().unwrap() = settings::find_project(&saved);
+            system::cpu_times().map(|t| app.state::<App>().cpu.lock().unwrap().replace(t));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the control panel closes the service windows too
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            project_info, set_project_dir, catalog, containers, stats, health, host, container_action,
+            open_service, run_task, stop_task, timers, timer_action, setup_checks,
+            save_settings, logins, follow_logs, channels, save_channel, library
+        ])
+        .build(tauri::generate_context!())
+        .expect("the app could not start")
+        .run(|handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                for pid in handle.state::<App>().tasks.lock().unwrap().values() {
+                    stop_group(*pid);
+                }
+            }
+        });
+}

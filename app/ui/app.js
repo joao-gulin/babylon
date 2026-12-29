@@ -1,0 +1,229 @@
+'use strict';
+const { invoke, Channel } = window.__TAURI__.core;
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const size = b => b >= 1e12 ? (b / 1099511627776).toFixed(1) + ' TB' : b >= 1e9 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
+
+let catalog = { services: [], tasks: [], timers: [] };
+let view = 'dashboard', watching = 0;
+const history = new Map(), busy = new Set(), problems = new Map();
+const POINTS = 60, EVERY = 5000;
+
+// One message per source, so a success in one place does not hide a failure in another
+function report(source, error) {
+  if (error) problems.set(source, String(error)); else problems.delete(source);
+  $('#error').hidden = !problems.size;
+  $('#error').textContent = [...problems.values()].join('\n');
+}
+async function attempt(source, work) {
+  try { const r = await work(); report(source); return r; } catch (e) { report(source, e); }
+}
+function ask(question) {
+  const d = $('#ask'); d.querySelector('p').textContent = question; d.returnValue = ''; d.showModal();
+  return new Promise(done => d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }));
+}
+// Refreshing must not move the keyboard focus off a button
+function refill(box, ...kids) {
+  const key = box.contains(document.activeElement) && document.activeElement.dataset.key;
+  box.replaceChildren(...kids);
+  if (key) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+}
+
+// ---- dashboard
+function tile(label, value, note, part, warn) {
+  const t = el('div', { className: 'tile' }, el('span', { className: 'muted', textContent: label }), el('b', { textContent: value }),
+    el('small', { className: warn ? 'dot warn' : '', textContent: note || '' }));
+  if (part != null) { const bar = el('i'); bar.style.width = Math.min(100, Math.max(0, part * 100)) + '%'; t.append(el('div', { className: 'meter' }, bar)); }
+  return t;
+}
+function drawHost(h) {
+  watching = h.watching ?? 0;
+  const list = [
+    tile('Watching now', h.watching ?? '–', h.watching == null ? 'Tunarr does not answer' : 'on Tunarr channels'),
+    tile('Processor', h.cpu == null ? '–' : Math.round(h.cpu) + '%', h.temperature == null ? '' : `${Math.round(h.temperature)} °C${h.temperature >= 92 ? ', hot' : ''}`, (h.cpu ?? 0) / 100, h.temperature >= 92),
+    tile('Memory', size(h.memory_used), `of ${size(h.memory_total)}`, h.memory_used / h.memory_total)];
+  if (h.gpu) list.push(tile('NVIDIA card', Math.round(h.gpu.load) + '%', `${Math.round(h.gpu.temperature)} °C, ${size(h.gpu.memory_used)} of ${size(h.gpu.memory_total)}`, h.gpu.load / 100));
+  const low = h.disk_free < h.disk_total * .05;
+  list.push(tile('Free disk space', size(h.disk_free), low ? 'almost full' : `of ${size(h.disk_total)}`, 1 - h.disk_free / h.disk_total, low));
+  if (h.battery != null) list.push(tile('Battery', h.battery + '%', h.charger === false ? 'charger unplugged' : 'on charger', h.battery / 100, h.charger === false));
+  $('#tiles').replaceChildren(...list);
+}
+function spark(name, values) {
+  const NS = 'http://www.w3.org/2000/svg', W = 140, H = 30, top = Math.max(10, ...values.map(p => p.cpu));
+  const svg = document.createElementNS(NS, 'svg'), x = i => W - (values.length - 1 - i) * W / (POINTS - 1), y = v => H - 2 - v / top * (H - 5);
+  svg.setAttribute('class', 'spark'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${name} processor use, highest ${Math.max(0, ...values.map(p => p.cpu)).toFixed(0)}%`);
+  const base = document.createElementNS(NS, 'line'); for (const [k, v] of Object.entries({ x1: 0, x2: W, y1: H - 1, y2: H - 1 })) base.setAttribute(k, v);
+  const path = document.createElementNS(NS, 'path'); path.setAttribute('d', values.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.cpu).toFixed(1)}`).join(''));
+  svg.append(base, path);
+  svg.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), i = Math.round(values.length - 1 - (r.right - e.clientX) / r.width * (POINTS - 1)), p = values[i], t = $('#tip');
+    t.hidden = !p; if (!p) return;
+    t.textContent = `${p.at.toLocaleTimeString()}: ${p.cpu.toFixed(1)}%`; t.style.left = Math.min(e.clientX + 12, innerWidth - 140) + 'px'; t.style.top = e.clientY - 32 + 'px';
+  };
+  svg.onpointerleave = () => { $('#tip').hidden = true; };
+  return svg;
+}
+function state(c, code, hasPage) {
+  if (!c) return ['', 'Not created'];
+  if (c.state !== 'running') return ['bad', c.status || c.state];
+  if (c.status.includes('unhealthy')) return ['bad', 'Unhealthy'];
+  if (c.status.includes('starting')) return ['warn', 'Starting'];
+  if (hasPage && !(code >= 200 && code < 400)) return ['warn', code ? `Page error ${code}` : 'Page does not answer'];
+  return ['good', c.status.replace(/ \(healthy\)/, '')];
+}
+async function action(s, what) {
+  if (what !== 'start') {
+    const who = watching && ['tunarr', 'jellyfin', 'rclone', 'decypharr'].includes(s.id) ? ` ${watching === 1 ? '1 person is' : watching + ' people are'} watching a channel now.` : '';
+    if (!await ask(`${what === 'stop' ? 'Stop' : 'Restart'} ${s.name}?${who}`)) return;
+  }
+  busy.add(s.id); drawContainers();
+  await attempt('action', () => invoke('container_action', { service: s.id, action: what }));
+  busy.delete(s.id); refresh();
+}
+let last = { containers: [], stats: [], health: {} };
+function drawContainers() {
+  refill($('#containers'), ...catalog.services.map(s => {
+    const c = last.containers.find(c => c.service === s.id), st = c && last.stats.find(x => x.name === c.name), up = c?.state === 'running';
+    const [cls, text] = busy.has(s.id) ? ['warn', 'Working…'] : state(c, last.health[s.id], s.health);
+    const b = (label, fn) => { const x = el('button', { textContent: label, disabled: busy.has(s.id), onclick: fn }); x.dataset.key = s.id + label; x.setAttribute('aria-label', `${label} ${s.name}`); return x; };
+    const buttons = el('td', {}, b('Logs', () => openLogs(s.id)));
+    if (up) buttons.append(b('Restart', () => action(s, 'restart')), b('Stop', () => action(s, 'stop'))); else buttons.append(b('Start', () => action(s, 'start')));
+    return el('tr', {}, el('td', { title: c?.image || '' }, s.name, el('small', { textContent: s.about })), el('td', {}, el('span', { className: 'dot ' + cls, textContent: text })),
+      el('td', { className: 'num', textContent: st ? st.cpu.toFixed(1) + '%' : '–' }), el('td', {}, spark(s.name, history.get(s.id) || [])),
+      el('td', { className: 'num', textContent: st ? size(st.memory) : '–' }), buttons);
+  }));
+  for (const b of document.querySelectorAll('#pages button')) {
+    const s = catalog.services.find(s => s.id === b.dataset.key);
+    b.className = 'dot ' + state(last.containers.find(c => c.service === s.id), last.health[s.id], s.health)[0];
+  }
+}
+let refreshing = false;
+async function refresh() {
+  if (refreshing || document.hidden) return;
+  refreshing = true;
+  await Promise.all([
+    attempt('host', async () => drawHost(await invoke('host'))),
+    attempt('containers', async () => {
+      const [containers, stats, health] = await Promise.all([invoke('containers'), view === 'dashboard' ? invoke('stats') : [], invoke('health')]);
+      last = { containers, stats, health };
+      for (const x of stats) {
+        const id = containers.find(c => c.name === x.name)?.service, h = history.get(id) || [];
+        h.push({ at: new Date(), cpu: x.cpu }); history.set(id, h.slice(-POINTS));
+      }
+      drawContainers();
+    })]);
+  refreshing = false;
+}
+
+// ---- output window
+let current = null; // the task it shows
+function openOutput(title) {
+  const d = $('#output'); d.querySelector('h2').textContent = title; d.querySelector('header span').textContent = ''; d.querySelector('pre').textContent = '';
+  if (!d.open) d.showModal();
+}
+const runs = new Map(); // task id -> { lines, status }
+function show(task) {
+  const r = runs.get(task.id); current = task.id; openOutput(task.name);
+  const pre = $('#output pre'); pre.textContent = r.lines.join('\n'); pre.scrollTop = pre.scrollHeight; showStatus(r);
+}
+function showStatus(r) { $('#output header span').textContent = r.status; $('#stop').hidden = !r.running; $('#stop').disabled = false; }
+async function runTask(task, values) { // true when it finished well
+  if (runs.get(task.id)?.running) return show(task);
+  if (task.confirm && !await ask(task.confirm)) return;
+  const r = { lines: [], status: 'Running', running: true }; runs.set(task.id, r); show(task); drawTasks();
+  const output = new Channel();
+  output.onmessage = ({ kind, value }) => {
+    if (kind === 'line') {
+      r.lines.push(value); if (r.lines.length > 5000) r.lines.splice(0, 1000);
+      if (current === task.id) { const p = $('#output pre'), end = p.scrollHeight - p.scrollTop - p.clientHeight < 30; p.append((p.textContent ? '\n' : '') + value); if (end) p.scrollTop = p.scrollHeight; }
+    } else finish(value === 0 ? 'Finished' : value == null ? 'Stopped' : `Failed (exit code ${value})`);
+  };
+  const finish = text => { r.running = false; r.status = text; if (current === task.id) showStatus(r); drawTasks(); if (view === 'setup') loadSetup(); if (view === 'channels') loadChannels(); };
+  try { await invoke('run_task', { id: task.id, values, output }); } catch (e) { r.lines.push(String(e)); finish('Failed'); if (current === task.id) $('#output pre').append('\n' + e); }
+  return r.status === 'Finished';
+}
+$('#close').onclick = () => $('#output').close();
+$('#output').addEventListener('close', () => { current = null; });
+$('#stop').onclick = () => { $('#stop').disabled = true; invoke('stop_task', { id: current }); };
+
+// ---- tasks
+const typed = new Map(); // keeps what was typed when the list is drawn again
+function card(task) {
+  const r = runs.get(task.id), values = typed.get(task.id) || Object.fromEntries((task.fields || []).map(f => [f.id, f.default || ''])); typed.set(task.id, values);
+  const form = el('form', { className: 'card' }, el('h3', { textContent: task.name }), el('p', { textContent: task.about }));
+  for (const f of task.fields || []) {
+    const input = f.choices?.length ? el('select', {}, ...f.choices.map(c => el('option', { textContent: c }))) : el('input', { required: !f.optional });
+    input.value = values[f.id]; input.oninput = () => { values[f.id] = input.value; }; input.dataset.key = task.id + f.id;
+    form.append(el('label', {}, f.label + (f.optional ? ' (optional)' : ''), input));
+  }
+  const run = el('button', { textContent: r?.running ? 'Show progress' : 'Run' }); run.dataset.key = task.id;
+  const row = el('div', { className: 'row' }, run);
+  if (r && !r.running) row.append(el('button', { type: 'button', textContent: r.status + ': show output', onclick: () => show(task) }));
+  form.append(row); form.onsubmit = e => { e.preventDefault(); runTask(task, { ...values }); };
+  return form;
+}
+function drawTasks() {
+  const groups = Map.groupBy(catalog.tasks.filter(t => !t.hidden), t => t.group), setup = groups.get('Setup') || []; groups.delete('Setup');
+  refill($('#tasklist'), ...[...groups].flatMap(([g, list]) => [el('h2', { textContent: g }), el('div', { className: 'cards' }, ...list.map(card))]));
+  refill($('#setuptasks'), ...setup.map(card));
+}
+
+// ---- automation
+async function loadTimers() {
+  const list = await attempt('timers', () => invoke('timers')); if (!list) return;
+  const act = (id, action) => async () => { await attempt('timers', () => invoke('timer_action', { id, action })); setTimeout(loadTimers, 500); };
+  refill($('#timers'), ...catalog.timers.map(t => {
+    const s = list.find(x => x.id === t.id), row = el('div', { className: 'row' });
+    if (s.installed) {
+      const toggle = el('button', { textContent: s.enabled ? 'Turn off' : 'Turn on', onclick: act(t.id, s.enabled ? 'disable' : 'enable') }), run = el('button', { textContent: 'Run now', disabled: s.running });
+      run.onclick = async () => { if (await ask(`${t.about} Run it now?`)) act(t.id, 'run')(); };
+      toggle.dataset.key = t.id + 'toggle'; run.dataset.key = t.id + 'run'; row.append(toggle, run);
+    }
+    const [cls, text] = !s.installed ? ['', 'Not installed: see Setup'] : s.running ? ['warn', 'Running'] : s.failed ? ['bad', 'The last run failed'] : s.enabled ? ['good', 'On'] : ['', 'Off'];
+    return el('div', { className: 'card' }, el('h3', { textContent: t.name }), el('p', { textContent: t.about }), el('span', { className: 'dot ' + cls, textContent: text }),
+      el('small', { className: 'muted', textContent: [s.next && `Next: ${s.next}`, s.last && s.last !== 'n/a' && `Last: ${s.last}`].filter(Boolean).join(' · ') }), row);
+  }));
+}
+
+// ---- setup
+async function loadSetup() {
+  const s = await attempt('setup', () => invoke('setup_checks')); if (!s) return;
+  $('#checks').replaceChildren(...s.checks.map(c => el('li', {}, el('span', { className: 'dot ' + (c.ok ? 'good' : 'bad'), textContent: c.ok ? `${c.name}: OK` : `${c.name}: ${c.help}` }))));
+  const f = $('#settings'); if (f.contains(document.activeElement)) return;
+  f.TORBOX_API_KEY.placeholder = s.values.TORBOX_API_KEY ? 'Saved. Type to replace it' : 'From torbox.app, Settings';
+  f.TZ.value = s.values.TZ || '';
+  f.RENDER_DEVICE.replaceChildren(el('option', { value: '', textContent: 'Default (/dev/dri/renderD129)' }), ...s.render_devices.map(d => el('option', { value: d, textContent: d })));
+  f.RENDER_DEVICE.value = s.values.RENDER_DEVICE || '';
+}
+$('#settings').onsubmit = async e => {
+  e.preventDefault(); const f = e.target, ok = await attempt('setup', async () => { await invoke('save_settings', { values: Object.fromEntries(new FormData(f)) }); return true; });
+  if (ok) { f.TORBOX_API_KEY.value = ''; document.activeElement?.blur(); loadSetup(); }
+};
+$('#folder').onsubmit = async e => { e.preventDefault(); if (await attempt('folder', async () => { await invoke('set_project_dir', { dir: e.target.dir.value }); return true; })) start(); };
+$('#showlogins').onclick = async e => {
+  const box = $('#logins'); if (box.children.length) { box.replaceChildren(); e.target.textContent = 'Show passwords'; return; }
+  const l = await attempt('logins', () => invoke('logins')); if (!l) return;
+  box.append(...Object.keys(l).sort().flatMap(k => [el('dt', { textContent: k.replaceAll('_', ' ') }), el('dd', { textContent: l[k] })])); e.target.textContent = 'Hide passwords';
+};
+
+// ---- start
+function go(name) {
+  if (view === 'logs' && name !== 'logs') stopLogs();
+  view = name;
+  for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
+  for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  if (name === 'automation') loadTimers(); if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') loadChannels(); if (name === 'logs') startLogs();
+}
+for (const b of document.querySelectorAll('nav [data-view]')) b.onclick = () => go(b.dataset.view);
+let timer;
+async function start() {
+  const root = await invoke('project_info'); $('#setupbody').hidden = !root;
+  if (!root) { go('setup'); return report('folder', 'Choose the folder that has compose.yaml and catalog.json.'); }
+  $('#project').textContent = root; $('#folder').dir.value = root;
+  const c = await attempt('catalog', () => invoke('catalog')); if (!c) return;
+  catalog = c;
+  $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; return b; }));
+  drawTasks(); drawContainers(); drawLogPicker(); go(view);
+  clearInterval(timer); timer = setInterval(() => { refresh(); if (view === 'automation') loadTimers(); }, EVERY);
+}

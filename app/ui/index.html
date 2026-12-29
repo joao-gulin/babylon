@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Babylon</title><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="style.css"></head>
+<body>
+<nav aria-label="Sections">
+  <h1>Babylon</h1>
+  <button data-view="dashboard" aria-current="page">Dashboard</button>
+  <button data-view="channels">Channels</button>
+  <button data-view="logs">Logs</button>
+  <button data-view="tasks">Tasks</button>
+  <button data-view="automation">Automation</button>
+  <button data-view="setup">Setup</button>
+  <h2>Pages</h2>
+  <div id="pages"></div>
+  <p id="project"></p>
+</nav>
+<main>
+  <p id="error" role="alert" hidden></p>
+  <section id="dashboard">
+    <h2>This computer</h2>
+    <div id="tiles" class="tiles"></div>
+    <h2>Containers</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Service</th><th>State</th><th class="num" title="100% is one processor core">CPU</th><th>Last 5 minutes</th><th class="num">Memory</th><th></th></tr></thead>
+      <tbody id="containers"></tbody>
+    </table></div>
+  </section>
+  <section id="channels" hidden>
+    <h2>Your channels</h2>
+    <p class="muted">Each channel is a settings file in channels/. Preview it, draw its cards, then build it.</p>
+    <div id="channellist" class="cards"></div>
+    <h2>New channel</h2>
+    <form id="newchannel" class="row"><input name="name" aria-label="Name" placeholder="saturday-cartoons" pattern="[a-z0-9][a-z0-9\-]*" title="Small letters, digits and dashes" required>
+      <select name="kind" aria-label="Kind"><option value="shows">Shows</option><option value="movies">Films</option></select><button>Create</button></form>
+  </section>
+  <section id="logs" hidden>
+    <div class="bar">
+      <div id="logpick" class="row" role="group" aria-label="Containers to follow"></div>
+      <div class="row"><input id="logfilter" type="search" placeholder="Show only lines with…" aria-label="Filter lines">
+        <label class="check"><input id="logbad" type="checkbox"> Only problems</label><button id="logpause">Pause</button><button id="logclear">Clear</button></div>
+    </div>
+    <div id="terminals"></div>
+  </section>
+  <section id="tasks" hidden><div id="tasklist"></div></section>
+  <section id="automation" hidden><h2>Automation</h2><p class="muted">Timers run by systemd, also when this app is closed.</p><div id="timers" class="cards"></div></section>
+  <section id="setup" hidden>
+    <h2>Project folder</h2>
+    <form id="folder" class="row"><input name="dir" aria-label="Project folder" placeholder="/home/you/babylon" required><button>Use this folder</button></form>
+    <div id="setupbody">
+      <h2>Checks</h2><ul id="checks"></ul>
+      <h2>Settings</h2>
+      <form id="settings">
+        <label>TorBox API key <input name="TORBOX_API_KEY" type="password" autocomplete="off"></label>
+        <label>Time zone <input name="TZ" placeholder="Europe/Lisbon"></label>
+        <label>Graphics device <select name="RENDER_DEVICE"></select></label>
+        <button>Save</button> <span class="muted">Saved in .env. "Start everything" applies it.</span>
+      </form>
+      <h2>Steps</h2><div id="setuptasks" class="cards"></div>
+      <h2>Sign-in details</h2><button id="showlogins">Show passwords</button><dl id="logins"></dl>
+    </div>
+  </section>
+</main>
+<dialog id="output"><header><h2></h2><span class="muted"></span></header><pre tabindex="0"></pre><footer><button class="danger" id="stop">Stop</button><button id="close">Close</button></footer></dialog>
+<dialog id="editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="editcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
+<dialog id="ask"><p></p><form method="dialog"><button value="">Cancel</button><button value="yes" class="primary">Continue</button></form></dialog>
+<div id="tip" role="tooltip" hidden></div>
+<script src="app.js"></script>
+<script src="logs.js"></script>
+<script src="channels.js"></script>
+<script src="start.js"></script>
+</body></html>

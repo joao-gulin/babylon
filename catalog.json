@@ -1,0 +1,372 @@
+{
+ "services": [
+  {
+   "id": "jellyfin",
+   "name": "Jellyfin",
+   "about": "Watch shows, films and live TV",
+   "url": "http://localhost:8096",
+   "health": "/health"
+  },
+  {
+   "id": "tunarr",
+   "name": "Tunarr",
+   "about": "TV channels and schedules",
+   "url": "http://localhost:8000",
+   "health": "/api/version"
+  },
+  {
+   "id": "seerr",
+   "name": "Seerr",
+   "about": "Request shows and films",
+   "url": "http://localhost:5055",
+   "health": "/api/v1/status"
+  },
+  {
+   "id": "sonarr",
+   "name": "Sonarr",
+   "about": "Finds shows",
+   "url": "http://localhost:8989",
+   "health": "/ping"
+  },
+  {
+   "id": "radarr",
+   "name": "Radarr",
+   "about": "Finds films",
+   "url": "http://localhost:7878",
+   "health": "/ping"
+  },
+  {
+   "id": "prowlarr",
+   "name": "Prowlarr",
+   "about": "Indexers for Sonarr and Radarr",
+   "url": "http://localhost:9696",
+   "health": "/ping"
+  },
+  {
+   "id": "decypharr",
+   "name": "Decypharr",
+   "about": "Sends downloads to TorBox",
+   "url": "http://localhost:8282",
+   "health": "/"
+  },
+  {
+   "id": "rclone",
+   "name": "rclone",
+   "about": "Shows TorBox files in /srv/media/torbox",
+   "url": null,
+   "health": null
+  },
+  {
+   "id": "flaresolverr",
+   "name": "FlareSolverr",
+   "about": "Passes Cloudflare checks for Prowlarr",
+   "url": null,
+   "health": null
+  },
+  {
+   "id": "trawl",
+   "name": "Trawl",
+   "about": "Alternative to FlareSolverr",
+   "url": null,
+   "health": null
+  }
+ ],
+ "tasks": [
+  {
+   "id": "status",
+   "group": "Everyday",
+   "name": "Health check",
+   "about": "Containers, pages, links, heat and disk in a few lines.",
+   "command": [
+    "scripts/status.sh"
+   ]
+  },
+  {
+   "id": "backup",
+   "group": "Everyday",
+   "name": "Back up settings",
+   "about": "Copies all settings to backups/. The copy holds your passwords.",
+   "command": [
+    "scripts/backup.sh"
+   ],
+   "confirm": "This pauses every app for about 10 seconds, also for people who are watching. Continue?"
+  },
+  {
+   "id": "up",
+   "group": "Everyday",
+   "name": "Start everything",
+   "about": "Starts all containers and applies changes to compose.yaml or .env.",
+   "command": [
+    "docker",
+    "compose",
+    "up",
+    "-d"
+   ],
+   "confirm": "Containers whose settings changed will restart. Continue?"
+  },
+  {
+   "id": "link-preview",
+   "group": "Library",
+   "name": "Preview a show from TorBox",
+   "about": "Lists what would be linked. Changes nothing.",
+   "command": [
+    "scripts/link-show.py",
+    "{show}",
+    "{folder}"
+   ],
+   "fields": [
+    {
+     "id": "show",
+     "label": "Show (Year)"
+    },
+    {
+     "id": "folder",
+     "label": "Folder in /srv/media/torbox",
+     "default": "/srv/media/torbox/"
+    }
+   ]
+  },
+  {
+   "id": "link-apply",
+   "group": "Library",
+   "name": "Add a show from TorBox",
+   "about": "Links the folder into the library. Preview it first, then scan the library in Jellyfin.",
+   "command": [
+    "scripts/link-show.py",
+    "{show}",
+    "{folder}",
+    "--apply"
+   ],
+   "fields": [
+    {
+     "id": "show",
+     "label": "Show (Year)"
+    },
+    {
+     "id": "folder",
+     "label": "Folder in /srv/media/torbox",
+     "default": "/srv/media/torbox/"
+    }
+   ]
+  },
+  {
+   "id": "link-movies",
+   "group": "Library",
+   "name": "Link films from the list",
+   "about": "Links the films listed in config/movies.json.",
+   "command": [
+    "scripts/link-movies.py"
+   ]
+  },
+  {
+   "id": "ads-fetch",
+   "group": "Commercials",
+   "name": "1. Download commercials",
+   "about": "US commercials from the Internet Archive. Finished files are kept.",
+   "command": [
+    "scripts/fetch-ads.py",
+    "{count}"
+   ],
+   "fields": [
+    {
+     "id": "count",
+     "label": "Clips per decade",
+     "default": "150"
+    }
+   ]
+  },
+  {
+   "id": "ads-process",
+   "group": "Commercials",
+   "name": "2. Check and convert",
+   "about": "Trims the clips, removes doubles and makes contact sheets in commercials/sheets.",
+   "command": [
+    "scripts/cool-run.sh",
+    "python3",
+    "scripts/process-ads.py"
+   ]
+  },
+  {
+   "id": "ads-approve",
+   "group": "Commercials",
+   "name": "3. Approve",
+   "about": "Look at the contact sheets first. Approves every clip except the ones you list. Then press New clips on your channels.",
+   "command": [
+    "python3",
+    "scripts/approve-ads.py",
+    "{reject}"
+   ],
+   "fields": [
+    {
+     "id": "reject",
+     "label": "Reject, as NUMBER:reason",
+     "optional": true,
+     "words": true
+    }
+   ],
+   "confirm": "Every clip on the contact sheets that you did not list will be approved. Continue?"
+  },
+  {
+   "id": "root",
+   "group": "Setup",
+   "name": "System setup",
+   "about": "Makes /srv/media, starts Docker and opens the firewall for your home network. Asks for your password.",
+   "command": [
+    "pkexec",
+    "{root}/scripts/setup-root.sh"
+   ],
+   "confirm": "This changes system settings, and gives your account Docker access, which equals administrator access. Continue?"
+  },
+  {
+   "id": "setup",
+   "group": "Setup",
+   "name": "Configure the services",
+   "about": "For a new installation: starts the containers, makes the accounts and links the services.",
+   "command": [
+    "scripts/setup-all.sh"
+   ],
+   "confirm": "This is for a new installation. On a working one, use the separate scripts instead. Continue?"
+  },
+  {
+   "id": "timers",
+   "group": "Setup",
+   "name": "Install the timers",
+   "about": "Adds the weekly backup and the nightly \"tonight\" cards to systemd. Turn them on under Automation.",
+   "command": [
+    "scripts/install-timers.sh"
+   ]
+  },
+  {
+   "id": "channel-new",
+   "group": "Channels",
+   "name": "New channel",
+   "about": "Writes the settings file and makes the clip folders.",
+   "command": [
+    "scripts/channel.py",
+    "new",
+    "{name}",
+    "{kind}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    },
+    {
+     "id": "kind",
+     "label": "Kind",
+     "choices": [
+      "shows",
+      "movies"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "channel-preview",
+   "group": "Channels",
+   "name": "Preview",
+   "about": "What would be on the channel. Changes nothing.",
+   "command": [
+    "scripts/channel.py",
+    "preview",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ]
+  },
+  {
+   "id": "channel-build",
+   "group": "Channels",
+   "name": "Build",
+   "about": "Creates the channel or rebuilds its schedule.",
+   "command": [
+    "scripts/channel.py",
+    "build",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ],
+   "confirm": "This makes a new schedule for the channel, and replaces changes made in Tunarr's schedule editor. Continue?"
+  },
+  {
+   "id": "channel-clips",
+   "group": "Channels",
+   "name": "New clips",
+   "about": "Gives new clips to Tunarr. Programmes keep their times.",
+   "command": [
+    "scripts/channel.py",
+    "clips",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ]
+  },
+  {
+   "id": "channel-cards",
+   "group": "Channels",
+   "name": "Draw cards",
+   "about": "Draws the break and tonight cards.",
+   "command": [
+    "scripts/channel.py",
+    "cards",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ],
+   "confirm": "This draws the break cards again and replaces the ones drawn before. Your own clips stay. Continue?"
+  },
+  {
+   "id": "channel-remove",
+   "group": "Channels",
+   "name": "Take off air",
+   "about": "Removes the channel from Tunarr.",
+   "command": [
+    "scripts/channel.py",
+    "remove",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ],
+   "confirm": "This removes the channel, its schedule and its clip lists from Tunarr. Your settings file and clips stay. Continue?"
+  }
+ ],
+ "timers": [
+  {
+   "id": "tv-backup",
+   "name": "Weekly backup",
+   "about": "Sundays at 05:00. Pauses the apps for about 10 seconds."
+  },
+  {
+   "id": "babylon-tonight",
+   "name": "Nightly \"tonight\" cards",
+   "about": "Every day at 04:00: draws tonight's programmes for every channel in channels/."
+  }
+ ]
+}

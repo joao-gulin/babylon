@@ -1,0 +1,71 @@
+//! Where the project is, and the .env file. Secret values never go back to the window.
+use std::{fs, io::Write, os::unix::fs::{OpenOptionsExt, PermissionsExt}, path::{Path, PathBuf}};
+
+/// The project folder holds both of these.
+pub fn is_project(dir: &Path) -> bool {
+    dir.join("compose.yaml").is_file() && dir.join("catalog.json").is_file()
+}
+
+/// BABYLON_HOME, then the saved folder, then the folders above the program and the current folder.
+pub fn find_project(saved: &Path) -> Option<PathBuf> {
+    let env = std::env::var_os("BABYLON_HOME").map(PathBuf::from);
+    let saved = fs::read_to_string(saved).ok().map(|s| PathBuf::from(s.trim()));
+    let mut candidates: Vec<PathBuf> = env.into_iter().chain(saved).collect();
+    for start in [std::env::current_dir().ok(), std::env::current_exe().ok()].into_iter().flatten() {
+        candidates.extend(start.ancestors().map(Path::to_path_buf));
+    }
+    candidates.into_iter().find(|d| is_project(d)).and_then(|d| d.canonicalize().ok())
+}
+
+pub const KEYS: [&str; 6] = ["TORBOX_API_KEY", "TZ", "PUID", "PGID", "RENDER_DEVICE", "RENDER_GID"];
+
+pub fn get(text: &str, key: &str) -> Option<String> {
+    text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key)
+        .map(|(_, v)| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// Change or add one line, and keep everything else.
+pub fn set(text: &str, key: &str, value: &str) -> Result<String, String> {
+    if !KEYS.contains(&key) {
+        return Err(format!("{key} is not a setting"));
+    }
+    if value.is_empty() || value.chars().any(|c| c.is_control() || c.is_whitespace() || "'\"$#\\`".contains(c)) {
+        return Err(format!("{key} has characters that cannot be used"));
+    }
+    let line = format!("{key}={value}");
+    let mut found = false;
+    let mut lines: Vec<String> = text.lines().map(|l| {
+        if l.split_once('=').is_some_and(|(k, _)| k.trim() == key) { found = true; line.clone() } else { l.to_string() }
+    }).collect();
+    if !found {
+        lines.push(line);
+    }
+    Ok(lines.join("\n") + "\n")
+}
+
+/// Write a new private file, then swap it in, so a crash cannot leave half a file.
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let part = path.with_extension("part");
+    let mut f = fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&part)?;
+    f.set_permissions(fs::Permissions::from_mode(0o600))?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    fs::rename(part, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn set_keeps_other_lines() {
+        let t = set("# note\nTORBOX_API_KEY=old\nOTHER=1\n", "TORBOX_API_KEY", "new").unwrap();
+        assert_eq!(t, "# note\nTORBOX_API_KEY=new\nOTHER=1\n");
+        assert_eq!(get(&set(&t, "TZ", "Europe/Lisbon").unwrap(), "TZ").unwrap(), "Europe/Lisbon");
+    }
+    #[test]
+    fn set_refuses_unsafe_values() {
+        assert!(set("", "TZ", "a\nPATH=/x").is_err());
+        assert!(set("", "PATH", "x").is_err());
+        assert!(set("", "TZ", "$(x)").is_err());
+    }
+}
