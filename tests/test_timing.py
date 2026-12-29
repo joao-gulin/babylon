@@ -1,9 +1,11 @@
 """Subtitles for another release are put in time with those inside the video, and wrong ones are left alone."""
-import json, os, random, subprocess, sys, unittest
+import json, os, random, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../scripts'))
 import timing
+
+timing.PROGRAM = os.devnull  # the steps in Python; the app's own tests compare its steps with these
 
 
 def speech(seed, seconds):
@@ -63,6 +65,21 @@ class Timing(unittest.TestCase):
         crowd = sorted(speech(10, 6000) + [(a + d, a + d + .8) for a, n in windows for d in range(0, n, 2)])
         self.assertIsNone(timing.in_time(srt(crowd), [pieces], part))
         self.assertIsNone(timing.in_time(srt(real[::12]), [pieces], part))
+
+    def test_the_app_does_the_work_when_it_is_there(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(timing, 'PROGRAM', d + '/at'), mock.patch.object(timing, 'steps', return_value='python'):
+            def app(does, size=0):
+                with open(d + '/a b', 'w') as f:
+                    f.write('#!/bin/sh\n' + does)
+                os.chmod(d + '/a b', 0o755)
+                with open(d + '/at', 'w') as f:
+                    f.write(f'{os.path.getsize(d + "/a b") + size} {d}/a b')
+                return timing.in_time('', [])
+            self.assertEqual(timing.in_time('', []), 'python')
+            self.assertEqual(app('echo \'["new", "+1.0 s"]\''), ('new', '+1.0 s'))
+            self.assertIsNone(app('echo null'))
+            self.assertEqual(app('exit 2'), 'python')
+            self.assertEqual(app('echo null', size=1), 'python')
 
     def test_too_few_pieces_say_nothing(self):
         real = speech(9, 6000)

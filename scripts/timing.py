@@ -1,8 +1,9 @@
 """Puts a downloaded subtitle in time with the video. It was often made for another release: some seconds off, and by another amount after each advertising break.
 
 Many videos have a subtitle inside, perhaps in another language or as pictures. When its lines come and go shows when somebody speaks. Only that rhythm is compared, not the words."""
-import json, re, subprocess
+import json, os, re, subprocess
 
+PROGRAM = os.path.join(os.path.dirname(os.path.realpath(__file__)), '../config/.program')  # the app writes where it is, and its size
 TICK = .1       # seconds
 REACH = 60      # how far off a line may be, in seconds
 STEP = 10       # another shift from here on must bring this many more lines in time
@@ -134,7 +135,22 @@ def in_a_pause(lines, shifts):
 
 
 def in_time(text, tracks, part=1):
-    """(the text with its lines in time, what was done) or None when it fits to none of the tracks"""
+    """(the text with its lines in time, what was done) or None when it fits to none of the tracks.
+    The app does the same steps (app/src-tauri/src/timing.rs) with much less work. Without it they are done here."""
+    try:
+        with open(PROGRAM) as f:
+            size, path = f.read().split(' ', 1)
+        if os.path.getsize(path) == int(size):  # an older one would open a window
+            r = subprocess.run([path, '--timing'], input=json.dumps({'text': text, 'tracks': tracks, 'part': part}), capture_output=True, text=True, timeout=60)
+            if r.returncode == 0:
+                found = json.loads(r.stdout)
+                return tuple(found) if found else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return steps(text, tracks, part)
+
+
+def steps(text, tracks, part=1):
     lines = spans(text)
     # Some videos have a track with the lines of a whole season
     tracks = [t for t in tracks if len(t) >= 20 * part and len(t) < 4 * len(lines)][:12]
