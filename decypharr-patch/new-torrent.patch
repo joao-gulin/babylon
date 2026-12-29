@@ -1,0 +1,20 @@
+diff --git i/pkg/debrid/providers/torbox/torbox.go w/pkg/debrid/providers/torbox/torbox.go
+index b4ffa07..d2016e4 100644
+--- i/pkg/debrid/providers/torbox/torbox.go
++++ w/pkg/debrid/providers/torbox/torbox.go
+@@ -402,6 +402,15 @@ func (tb *Torbox) updateTorrentWithClient(client *request.Client, t *types.Torre
+ 	if err != nil {
+ 		return err
+ 	}
++	// A torrent that was just added is not in TorBox's cached list yet: ask again, past the cache
++	for try := 0; try < 6 && resp.StatusCode == http.StatusNotFound && time.Since(t.Added) < time.Minute; try++ {
++		time.Sleep(2 * time.Second)
++		res = InfoResponse{}
++		resp, err = tb.doGetWithClient(context.Background(), client, "/api/torrents/mylist", map[string]string{"id": t.Id, "bypass_cache": "true"}, &res)
++		if err != nil {
++			return err
++		}
++	}
+ 
+ 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+ 		return fmt.Errorf("torbox API error: Status: %d", resp.StatusCode)

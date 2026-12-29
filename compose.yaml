@@ -175,8 +175,8 @@ services:
 
   # Download client for Sonarr and Radarr: sends grabs to your debrid services, shows their files in /srv/media/decypharr and links the files. Run scripts/setup-decypharr.py first.
   decypharr:
-    # cy01/blackhole:v2.7.2 plus a fix so stalled TorBox downloads are kept. To undo, put that name back here.
-    image: tv-decypharr:2.7.2-stalled
+    # cy01/blackhole:v2.7.2 plus two fixes, so stalled and brand-new TorBox downloads are kept. To undo, put that name back here.
+    image: tv-decypharr:2.7.2-babylon2
     build: ./decypharr-patch
     container_name: tv-decypharr
     restart: unless-stopped
