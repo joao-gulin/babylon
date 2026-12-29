@@ -338,7 +338,10 @@ impl Server {
     }
 
     fn call(&self, name: &str, a: &Value) -> Answer {
-        let (app, root) = (&self.app, self.app.root()?);
+        // It may have been made since the start
+        if self.app.root().is_err() { *self.app.root.lock().unwrap() = find_root(); }
+        if name == "setup_progress" && self.app.root().is_err() { return Ok(no_folder()); }
+        let (app, root) = (&self.app, self.app.root().map_err(|_| "Babylon has no project folder yet. setup_progress says how to get it")?);
         let sure = a["confirmed"] == true;
         match name {
             "setup_progress" => {
@@ -665,11 +668,21 @@ fn send(message: &Value) {
     let _ = writeln!(out, "{message}").and_then(|_| out.flush());
 }
 
+fn find_root() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or(settings::home().map(|h| h.join(".config"))).unwrap_or_default();
+    settings::find_project(&config.join("io.github.babylon-tv.babylon/project-dir"))
+}
+
+/// Before there is a project folder, this is the only step
+fn no_folder() -> Value {
+    json!({ "finished": false, "next": { "id": "folder", "name": "Get the project folder", "how": "The app needs it beside it: the servers and their settings live there. In a terminal: git clone https://github.com/joao-gulin/babylon.git ~/babylon (install git first if it is missing). Babylon finds ~/babylon by itself; another place is typed in the app. Then call setup_progress again." },
+        "missing_programs": progress::missing_tools() })
+}
+
 pub fn serve() {
     let again = std::env::args().nth(2).as_deref() == Some("again");
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(Into::into).or(std::env::var_os("HOME").map(|h| Path::new(&h).join(".config"))).unwrap_or_default();
     let app = App::default();
-    *app.root.lock().unwrap() = settings::find_project(&config.join("io.github.babylon-tv.babylon/project-dir"));
+    *app.root.lock().unwrap() = find_root();
     let server = Arc::new(Server { app, jobs: Mutex::default(), hello: AtomicBool::new(again) });
     if again { send(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" })); }
     let (mut busy, mut own) = (vec![], Program::new());
