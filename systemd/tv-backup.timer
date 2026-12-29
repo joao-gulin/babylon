@@ -1,0 +1,7 @@
+[Unit]
+Description=Weekly backup of Jellyfin and Tunarr settings
+[Timer]
+OnCalendar=Sun 05:00
+Persistent=true
+[Install]
+WantedBy=timers.target

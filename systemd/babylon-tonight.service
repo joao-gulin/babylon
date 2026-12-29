@@ -1,0 +1,6 @@
+[Unit]
+Description=Babylon: draw tonight's programmes on the channel cards
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=@ROOT@/scripts/cool-run.sh @ROOT@/scripts/channel.py tonight all
