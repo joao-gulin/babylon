@@ -75,7 +75,7 @@ class Files(unittest.TestCase):
         def ask(path, method='GET', raw=False):
             return srt(95).encode() if raw else found.get(path.rsplit('/', 1)[1], [])
         with mock.patch.object(su, 'ask', ask), mock.patch('builtins.print'):
-            return su.one(item(path=f'{folder}/Film.mkv'), c)
+            return su.one(item(path=f'{folder}/Film.mkv'), c)[0]
 
     def test_next_language(self):
         with tempfile.TemporaryDirectory() as d:
@@ -91,6 +91,37 @@ class Files(unittest.TestCase):
             c = {**CONFIG, 'done': {f'{d}/Film.mkv': {'language': 'pt', 'time': 0}}}
             self.assertEqual(self.run_one(d, c, {'pt-BR': [sub('Film')]}), 'pt-BR')
             self.assertNotEqual(mine.read_text(), 'old')
+
+    def timed(self, d, answers, tracks=([[(1, 2)]], 1)):
+        """What is written when the subtitles inside the video say this of the first, the second..."""
+        with mock.patch.object(su, 'tracks', side_effect=tracks if isinstance(tracks, OSError) else None, return_value=tracks), \
+                mock.patch.object(su.timing, 'in_time', side_effect=answers) as asked:
+            self.run_one(d, CONFIG, {'pt-BR': [sub('Film'), sub('Film 2'), sub('Film 3')]})
+        return pathlib.Path(d, 'Film.por.srt').read_text(), asked.call_count
+
+    def test_the_first_that_fits_the_video_is_taken(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.timed(d, [None, ('second', '+1.0 s'), ('third', '')]), ('second', 2))
+        with tempfile.TemporaryDirectory() as d:  # better one that is a bit off than none
+            self.assertEqual(self.timed(d, [None] * 3), (srt(95), 3))
+        with tempfile.TemporaryDirectory() as d:  # nothing to compare with, so no more downloads either
+            self.assertEqual(self.timed(d, [None] * 3, ([], 1)), (srt(95), 1))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.timed(d, [None] * 3, OSError('away')), (srt(95), 1))
+
+    def test_older_ones_are_put_in_time_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            film, file = item(path=f'{d}/Film.mkv'), pathlib.Path(d, 'Film.por.srt')
+            file.write_text('old')
+            film['Id'], c = 'a', {**CONFIG, 'done': {f'{d}/Film.mkv': {'language': 'pt-BR', 'time': 0}}}
+            with mock.patch.object(su, 'tracks', return_value=([[(1, 2)]], 1)), mock.patch.object(su.timing, 'in_time', return_value=('new', '+1.0 s')) as asked, \
+                    mock.patch.object(su, 'DONE', f'{d}/done.json'), mock.patch('builtins.print'), mock.patch('time.sleep'):
+                su.put_in_time([film], {}, c, 5, trying=True)
+                self.assertEqual((file.read_text(), c['done'][film['Path']].get('timed')), ('old', None))
+                su.put_in_time([film], {}, c, 5)
+                self.assertEqual((file.read_text(), c['done'][film['Path']]['timed']), ('new', '+1.0 s'))
+                su.put_in_time([film], {}, c, 5)
+                self.assertEqual(asked.call_count, 2)
 
 
 class Login(unittest.TestCase):
