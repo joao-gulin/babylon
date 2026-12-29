@@ -83,6 +83,13 @@ pub fn app_name(app: &str) -> Result<&'static str, String> {
     }
 }
 
+/// The key Sonarr, Radarr or Prowlarr made for itself
+pub fn read_key(root: &Path, app: &str) -> Result<String, String> {
+    let file = fs::read_to_string(root.join(format!("config/{app}/config.xml"))).map_err(|e| format!("{app} is not set up yet (config.xml: {e})"))?;
+    file.split_once("<ApiKey>").and_then(|(_, r)| r.split_once("</ApiKey>")).map(|(k, _)| k.trim().to_string())
+        .filter(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric())).ok_or(format!("{app} has no API key yet"))
+}
+
 /// The small poster Sonarr or Radarr already keeps, from an address like /radarr/12
 pub fn poster(root: &Path, path: &str) -> Option<PathBuf> {
     let (app, id) = path.strip_prefix('/')?.split_once('/')?;
@@ -151,10 +158,8 @@ fn cannot_delete(code: u16, v: &Value) -> bool {
 impl Arr {
     pub fn new(root: &Path, app: &str, address: &str) -> Result<Self, String> {
         let app = app_name(app)?;
-        let file = fs::read_to_string(root.join(format!("config/{app}/config.xml"))).map_err(|e| format!("{app} is not set up yet (config.xml: {e})"))?;
-        let key = file.split_once("<ApiKey>").and_then(|(_, r)| r.split_once("</ApiKey>")).map(|(k, _)| k.trim())
-            .filter(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric())).ok_or(format!("{app} has no API key yet"))?;
-        Ok(Self { app, base: format!("{}/api/v3", address.trim_end_matches('/')), key: key.into() })
+        let key = read_key(root, app)?;
+        Ok(Self { app, base: format!("{}/api/v3", address.trim_end_matches('/')), key })
     }
 
     fn name(&self) -> &'static str {
@@ -162,7 +167,7 @@ impl Arr {
     }
 
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-        let (code, value) = api(self.name(), method, &format!("{}{path}", self.base), &self.key, body)?;
+        let (code, value) = api(self.name(), method, &format!("{}{path}", self.base), &self.key, body, 30)?;
         self.check(code, value)
     }
 
@@ -220,7 +225,7 @@ impl Arr {
             _ => return Err(format!("Unknown action {action}")),
         };
         let path = |client: bool| format!("/queue/{id}?removeFromClient={client}&blocklist={block}&skipRedownload=false");
-        let (code, value) = api(self.name(), "DELETE", &format!("{}{}", self.base, path(true)), &self.key, None)?;
+        let (code, value) = api(self.name(), "DELETE", &format!("{}{}", self.base, path(true)), &self.key, None, 30)?;
         if !cannot_delete(code, &value) {
             return self.check(code, value).map(|_| false);
         }

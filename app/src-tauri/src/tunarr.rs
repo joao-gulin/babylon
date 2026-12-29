@@ -65,7 +65,7 @@ impl Tunarr {
     }
 
     fn call(&self, method: &str, path: &str) -> Result<Value, String> {
-        let (code, value) = api("Tunarr", method, &format!("{}{path}", self.base), "", None)?;
+        let (code, value) = api("Tunarr", method, &format!("{}{path}", self.base), "", None, 30)?;
         if !(200..300).contains(&code) {
             return Err(format!("Tunarr said no: {} ({code})", value["message"].as_str().unwrap_or("no reason given")));
         }

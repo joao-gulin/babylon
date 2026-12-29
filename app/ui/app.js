@@ -213,7 +213,7 @@ function go(name) {
   view = name;
   for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  if (name === 'automation') loadTimers(); if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); } if (name === 'logs') startLogs(); if (name === 'media') openMedia();
+  if (name === 'automation') loadTimers(); if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); } if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers();
 }
 for (const b of document.querySelectorAll('nav [data-view]')) b.onclick = () => go(b.dataset.view);
 let timer;

@@ -37,6 +37,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 | **Dashboard** | See processor and memory use of every container, heat, disk, battery, graphics card, and how many people are watching. Start, stop and restart containers |
 | **Library** | Search for films and shows, request them, follow requests and downloads, and see what you have and what is missing |
 | **Channels** | A TV guide of every Tunarr channel: what is on, who is watching, watch or stop it. Also design channels: which shows or films, how often, when the breaks come and what fills them |
+| **Indexers** | The sites Prowlarr searches: add one from its catalogue of over 600, test, change, turn off or delete |
 | **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |
 | **Tasks** | Run the included scripts with a button and read their output: backup, health check, adding shows, preparing commercials |
 | **Automation** | Turn the nightly and weekly jobs on or off, and see when they last ran |
@@ -172,6 +173,17 @@ Seerr looks at your library once a night, so a title can say "On its way" for so
 
 If it is in TorBox already, use *Preview a show from TorBox* and then *Add a show from TorBox* under Tasks. New TorBox files can take 15 minutes to appear.
 
+### Indexers: where to search
+![The Indexers page](docs/images/indexers.png)
+
+Indexers are the sites Prowlarr searches. Sonarr and Radarr get every change by themselves.
+
+- Search the catalogue and press **Add**. Public sites need no account; for the others, fill in what the site gives its members.
+- **Test and save** visits the site first. If that fails because the site checks your browser, choose a *Cloudflare helper* (FlareSolverr or Trawl). **Save anyway** skips the test.
+- A label says when many searches fail or when Prowlarr paused a site after errors.
+
+Use only sites and files you have the right to use.
+
 ## Your first channel
 ![The channel editor](docs/images/channels.png)
 
@@ -270,12 +282,12 @@ The containers and the backup timer have names that start with `tv-`.
 - Pages such as Sonarr open in windows that cannot use the app's commands, so a bad page cannot control Docker. What you type into a task goes to the script as one argument, never to a shell.
 - The app runs what `catalog.json` and `catalog.local.json` list. Read a change to them as you would read a script.
 - Babylon has no tracking and no server of its own. The Library page loads posters under Discover and Requests, and in a title's window, from [TMDB](https://www.themoviedb.org), so TMDB sees your address and which posters are shown, as with Seerr's own page. Downloads and My library use the pictures Sonarr and Radarr already keep on your computer. The servers contact the services they need.
-- The app reads the keys of Seerr, Sonarr and Radarr from `config/` and uses each only to talk to that service. The page never gets them.
+- The app reads the keys of Seerr, Sonarr, Radarr and Prowlarr from `config/` and uses each only to talk to that service. The page never gets them, nor the passwords saved for indexers.
 
 ## For developers
 
     app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
-    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
+    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, prowlarr.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
     app/src-tauri/capabilities/   which window may use which command
     catalog.json            services, tasks and timers the app shows
     channels/examples/      starting points for new channels

@@ -2,6 +2,7 @@
 mod catalog;
 mod channels;
 mod arr;
+mod prowlarr;
 mod seerr;
 mod settings;
 mod system;
@@ -226,6 +227,41 @@ fn cover(ctx: tauri::UriSchemeContext<'_, tauri::Wry>, request: tauri::http::Req
             None => reply.status(404).body(vec![]),
         }.expect("a fixed answer is valid"));
     });
+}
+
+impl App {
+    fn prowlarr(&self) -> Result<prowlarr::Prowlarr, String> {
+        let address = self.service("prowlarr")?.url.ok_or("Prowlarr has no address in catalog.json")?;
+        prowlarr::Prowlarr::new(&self.root()?, &address)
+    }
+}
+
+#[tauri::command(async)]
+fn indexers(app: State<App>) -> Answer<Vec<prowlarr::Indexer>> {
+    app.prowlarr()?.indexers()
+}
+
+/// Every site Prowlarr can search
+#[tauri::command(async)]
+fn known_indexers(app: State<App>) -> Answer<Vec<prowlarr::Known>> {
+    app.prowlarr()?.known()
+}
+
+/// With an id a saved indexer, otherwise a new one by its key from known_indexers
+#[tauri::command(async)]
+fn indexer_form(app: State<App>, id: Option<u64>, key: String) -> Answer<prowlarr::Form> {
+    app.prowlarr()?.form(id, &key)
+}
+
+#[tauri::command(async)]
+fn save_indexer(app: State<App>, id: Option<u64>, key: String, filled: prowlarr::Filled, force: bool) -> Answer<()> {
+    app.prowlarr()?.save(id, &key, &filled, force)
+}
+
+/// action: test, on, off or delete
+#[tauri::command(async)]
+fn indexer_action(app: State<App>, id: u64, action: String) -> Answer<()> {
+    app.prowlarr()?.action(id, &action)
 }
 
 /// from and to: times like 2027-01-31T20:00:00.000Z
@@ -499,7 +535,8 @@ fn main() {
             project_info, set_project_dir, catalog, containers, stats, health, host, container_action,
             open_service, run_task, stop_task, timers, timer_action, setup_checks,
             save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action,
-            downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel
+            downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel,
+            indexers, known_indexers, indexer_form, save_indexer, indexer_action
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start")

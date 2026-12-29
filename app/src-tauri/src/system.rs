@@ -124,10 +124,10 @@ pub fn http_bytes(method: &str, url: &str, headers: &[(&str, &str)], body: Optio
 }
 
 /// Call to a service that answers in JSON. An empty answer becomes null.
-pub fn api(name: &str, method: &str, url: &str, key: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+pub fn api(name: &str, method: &str, url: &str, key: &str, body: Option<Value>, seconds: u64) -> Result<(u16, Value), String> {
     let body = body.map(|b| b.to_string());
     let headers = [("X-Api-Key", key)];
-    let Reply { code, body } = http(method, url, if key.is_empty() { &[] } else { &headers }, body.as_deref(), 30).ok_or(format!("{name} does not answer"))?;
+    let Reply { code, body } = http(method, url, if key.is_empty() { &[] } else { &headers }, body.as_deref(), seconds).ok_or(format!("{name} does not answer"))?;
     match serde_json::from_str(&body) {
         Ok(value) => Ok((code, value)),
         // Without this, an answer cut off by the time limit would look like an empty list

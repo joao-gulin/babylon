@@ -105,7 +105,7 @@ impl Seerr {
     }
 
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-        let (code, value) = api("Seerr", method, &format!("{}{path}", self.base), &self.key, body)?;
+        let (code, value) = api("Seerr", method, &format!("{}{path}", self.base), &self.key, body, 30)?;
         // 202: Seerr understood, but there was nothing to request
         if !(200..300).contains(&code) || code == 202 {
             let why = value["message"].as_str().unwrap_or("no reason given");
