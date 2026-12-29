@@ -7,7 +7,8 @@ use std::{
     net::{TcpStream, ToSocketAddrs},
     path::Path,
     process::{Command, Output},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 /// Run a program to its end, with a time limit. Err holds what it printed.
@@ -39,6 +40,8 @@ pub struct Container {
     pub image: String,
     pub state: String,
     pub status: String,
+    #[serde(skip)]
+    pub id: String,
 }
 
 pub fn containers(root: &Path) -> Result<Vec<Container>, String> {
@@ -49,7 +52,7 @@ pub fn containers(root: &Path) -> Result<Vec<Container>, String> {
         let service = get("Labels").split(',')
             .find_map(|l| l.strip_prefix("com.docker.compose.service=").map(String::from))
             .unwrap_or_default();
-        Container { service, name: get("Names"), image: get("Image"), state: get("State"), status: get("Status") }
+        Container { service, name: get("Names"), image: get("Image"), state: get("State"), status: get("Status"), id: get("ID") }
     }).collect())
 }
 
@@ -60,7 +63,6 @@ pub struct Stat {
     pub cpu: f64,
     /// Bytes
     pub memory: f64,
-    pub network: String,
 }
 
 /// "207.2MiB" -> bytes
@@ -74,13 +76,36 @@ pub fn bytes(text: &str) -> f64 {
     }
 }
 
-pub fn stats(root: &Path) -> Result<Vec<Stat>, String> {
-    let names: Vec<String> = containers(root)?.into_iter().filter(|c| c.state == "running").map(|c| c.name).collect();
-    if names.is_empty() {
+/// Processor time in microseconds and memory in bytes of a container, as Linux counts them
+fn used(folder: &Path) -> Option<(f64, f64)> {
+    let find = |file: &str, key: &str| fs::read_to_string(folder.join(file)).ok()?.lines().find_map(|l| l.strip_prefix(key)?.trim().parse::<f64>().ok());
+    // Without the files Linux keeps at hand and can drop, like Docker does
+    Some((find("cpu.stat", "usage_usec ")?, (find("memory.current", "")? - find("memory.stat", "inactive_file ")?).max(0.0)))
+}
+
+/// Each container over one second. Reads Linux's own numbers; "docker stats" does the same with much more work.
+pub fn stats(root: &Path, all: &[Container]) -> Result<Vec<Stat>, String> {
+    let running: Vec<&Container> = all.iter().filter(|c| c.state == "running").collect();
+    if running.is_empty() {
         return Ok(vec![]);
     }
+    let folder = |c: &&Container| [format!("system.slice/docker-{}.scope", c.id), format!("docker/{}", c.id)].iter().map(|f| Path::new("/sys/fs/cgroup").join(f)).find(|f| f.is_dir());
+    let Some(folders) = running.iter().map(folder).collect::<Option<Vec<_>>>() else { return docker_stats(root, &running) };
+    let (start, before): (_, Vec<_>) = (Instant::now(), folders.iter().map(|f| used(f)).collect());
+    if before.contains(&None) { return docker_stats(root, &running); }
+    thread::sleep(Duration::from_secs(1));
+    let after: Vec<_> = folders.iter().map(|f| used(f)).collect();
+    let micros = start.elapsed().as_micros() as f64;
+    Ok(running.into_iter().zip(before).zip(after).filter_map(|((c, a), b)| {
+        let ((a, _), (b, memory)) = (a?, b?);  // one that stopped just now is left out
+        Some(Stat { name: c.name.clone(), cpu: ((b - a) / micros * 100.0).max(0.0), memory })
+    }).collect())
+}
+
+/// For a Docker that keeps its containers elsewhere, such as one without root
+fn docker_stats(root: &Path, running: &[&Container]) -> Result<Vec<Stat>, String> {
     let mut args = vec!["docker", "stats", "--no-stream", "--format", "json"];
-    args.extend(names.iter().map(String::as_str));
+    args.extend(running.iter().map(|c| c.name.as_str()));
     let text = run(root, 20, &args)?;
     Ok(text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).map(|v| {
         let get = |k: &str| v[k].as_str().unwrap_or("").to_string();
@@ -88,7 +113,6 @@ pub fn stats(root: &Path) -> Result<Vec<Stat>, String> {
             name: get("Name"),
             cpu: get("CPUPerc").trim_end_matches('%').parse().unwrap_or(0.0),
             memory: bytes(get("MemUsage").split('/').next().unwrap_or("")),
-            network: get("NetIO"),
         }
     }).collect())
 }
@@ -263,6 +287,31 @@ pub fn host(root: &Path) -> Host {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn numbers_of_a_container() {
+        let d = std::env::temp_dir().join(format!("babylon-used-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (file, text) in [("cpu.stat", "usage_usec 1500000\nuser_usec 9\n"), ("memory.current", "3000\n"), ("memory.stat", "anon 5\ninactive_file 1000\n")] { std::fs::write(d.join(file), text).unwrap(); }
+        assert_eq!(super::used(&d), Some((1500000.0, 2000.0)));
+        std::fs::remove_file(d.join("memory.stat")).unwrap();
+        assert_eq!(super::used(&d), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Beside "docker stats", on the station that runs here (BABYLON_TEST_ROOT)
+    #[test]
+    #[ignore]
+    fn the_same_as_docker() {
+        let root = std::path::PathBuf::from(std::env::var("BABYLON_TEST_ROOT").unwrap());
+        let all = super::containers(&root).unwrap();
+        let docker = super::docker_stats(&root, &all.iter().filter(|c| c.state == "running").collect::<Vec<_>>()).unwrap();
+        for s in super::stats(&root, &all).unwrap() {
+            let d = docker.iter().find(|d| d.name == s.name).unwrap();
+            println!("  {:18} {:6.1} % {:6.0} MB   docker {:6.1} % {:6.0} MB", s.name, s.cpu, s.memory / 1048576.0, d.cpu, d.memory / 1048576.0);
+            assert!((s.cpu - d.cpu).abs() < 25.0 && (s.memory - d.memory).abs() < 0.1 * d.memory + 3e7, "{}", s.name);
+        }
+    }
+
     #[test]
     fn docker_sizes() {
         assert_eq!(super::bytes("1.5GiB "), 1610612736.0);
