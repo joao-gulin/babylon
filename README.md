@@ -91,7 +91,7 @@ On Debian and Ubuntu, install Docker from [docker.com](https://docs.docker.com/e
 ### 1. Get the project
 Put it where it can stay: the servers keep their settings in this folder.
 
-    git clone https://github.com/OWNER/babylon.git
+    git clone https://github.com/joao-gulin/babylon.git
     cd babylon
 
 ### 2. Build the app
