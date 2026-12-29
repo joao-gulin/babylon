@@ -87,6 +87,38 @@ class Timing(unittest.TestCase):
             timing.in_a_pause(lines, shifts)
             self.assertEqual(shifts, want)
 
+    def decide(self, fit, away=0, part=1, there=(.9, 30), agree=True, tracks=None, shifts=None):
+        """What is done when the measuring says this"""
+        lines = [(n * 10, n * 10 + 5) for n in range(30)]
+        def follow(moved, track, part=1):
+            self.assertLess(len(track), 4 * len(lines), 'the lines of a whole season')
+            return away if moved[0][0] >= 130 else fit, list(shifts or [-10] * 30)
+        with mock.patch.object(timing, 'follow', follow), mock.patch.object(timing, 'share', return_value=there), mock.patch.object(timing, 'steady', return_value=agree):
+            return timing.in_time(srt(lines), tracks or [lines], part)
+
+    def test_the_limits(self):
+        self.assertTrue(self.decide(.23))
+        self.assertIsNone(self.decide(.19))
+        self.assertIsNone(self.decide(.3, away=.25))
+        self.assertTrue(self.decide(.3, away=.2))
+        film = dict(part=.05)
+        self.assertTrue(self.decide(.4, **film))
+        self.assertIsNone(self.decide(.37, **film))
+        self.assertIsNone(self.decide(.9, there=(.33, 30), **film))
+        self.assertTrue(self.decide(.9, there=(.35, 20), **film))
+        self.assertIsNone(self.decide(.9, there=(.9, 19), **film))
+        self.assertIsNone(self.decide(.9, agree=False, **film))
+        self.assertIsNone(self.decide(.9, tracks=[[(n, n + 1) for n in range(120)]]))
+
+    def test_where_the_shift_changes(self):
+        lines = timing.spans(self.decide(.9, shifts=[0] * 15 + [-60] * 15)[0])
+        self.assertEqual(lines[14:16], [(140, 144), (144, 149)])  # not two lines at once
+        # No room for 12 seconds in any pause: it stays. With room beside it, it goes there
+        self.assertEqual(self.decide(.9, shifts=[0] * 15 + [-120] * 15)[1], '+0.0 s, then -12.0 s')
+        with mock.patch.object(timing, 'in_a_pause') as asked:
+            self.decide(.9)
+            self.assertEqual(asked.call_count, 1)
+
     def ffprobe(self, packets, start='0', windows=None):
         out = json.dumps({'packets': [dict(zip(('stream_index', 'pts_time', 'size', 'duration_time'), p)) for p in packets], 'format': {'start_time': start}})
         with mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, out if packets else 'cut o')) as run:
