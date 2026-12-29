@@ -480,6 +480,8 @@ struct Setup {
     /// Current .env values, without the debrid keys
     values: HashMap<String, String>,
     render_devices: Vec<String>,
+    /// From setup-nvidia.py: card, ready, missing
+    nvidia: serde_json::Value,
 }
 
 #[tauri::command(async)]
@@ -505,7 +507,9 @@ fn setup_checks(app: State<App>) -> Answer<Setup> {
     let mut values: HashMap<String, String> = settings::KEYS.iter()
         .filter_map(|k| Some((k.to_string(), settings::get(&env, k)?))).collect();
     values.retain(|k, _| !k.ends_with("_API_KEY"));
-    Ok(Setup { checks, values, render_devices })
+    // Nothing to say when there is no card, or when the check itself fails
+    let nvidia = system::run(&root, 15, &["scripts/setup-nvidia.py", "status"]).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    Ok(Setup { checks, values, render_devices, nvidia })
 }
 
 #[tauri::command(async)]

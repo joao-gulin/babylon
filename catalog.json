@@ -221,6 +221,17 @@
    "confirm": "This is for a new installation. On a working one, use the separate scripts instead. Continue?"
   },
   {
+   "id": "nvidia",
+   "group": "Setup",
+   "name": "Set up the NVIDIA card",
+   "about": "Lets Tunarr encode on an NVIDIA card: installs NVIDIA's container toolkit and adds an encoding profile. Does nothing without a card.",
+   "command": [
+    "scripts/setup-nvidia.py",
+    "on"
+   ],
+   "confirm": "Set up your NVIDIA card for encoding channels? This installs NVIDIA's container toolkit if it is missing, and asks for your password then. Tunarr restarts, and on older versions Docker too, so anything playing stops for a moment."
+  },
+  {
    "id": "timers",
    "group": "Setup",
    "name": "Install the timers",

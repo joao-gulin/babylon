@@ -1,7 +1,7 @@
-import importlib.util, os, socket, threading, unittest
+import importlib.util, os, socket, tempfile, threading, unittest
 def load(name):
     s = importlib.util.spec_from_file_location(name.replace('-', '_'), os.path.join(os.path.dirname(__file__), f'../scripts/{name}.py')); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-here = os.getcwd(); vpn, usenet, nas = load('setup-qbittorrent'), load('setup-usenet'), load('nas'); os.chdir(here)
+here = os.getcwd(); vpn, usenet, nas = load('setup-qbittorrent'), load('setup-usenet'), load('nas'); os.chdir(here); nvidia = load('setup-nvidia')
 
 class Vpn(unittest.TestCase):
     def test_reads_mullvads_file(self):
@@ -38,3 +38,16 @@ class Nas(unittest.TestCase):
         with self.assertRaises(SystemExit): nas.inside('home', '../../shows')
     def test_drive_is_read_only(self):
         for smb in (True, False): self.assertIn('Options=ro,nosuid', ''.join(nas.units('home', '//a/b', smb, 1000, 1000).values()))
+
+class Nvidia(unittest.TestCase):
+    def test_finds_graphics_chips_only(self):
+        with tempfile.TemporaryDirectory() as t:
+            for name, kind, maker in (('a', '0x030200', '0x10de'), ('b', '0x040300', '0x10de'), ('c', '0x030000', '0x8086'), ('d', '0x020000', '0x1002')):
+                os.mkdir(f'{t}/{name}')
+                for f, v in (('class', kind), ('vendor', maker)):
+                    with open(f'{t}/{name}/{f}', 'w') as o: o.write(v + '\n')
+            self.assertEqual(nvidia.graphics(t), {'0x10de', '0x8086'})
+    def test_reads_compose_files(self):
+        with open(nvidia.EXAMPLE) as f: self.assertTrue(nvidia.lent(f.read()))
+        self.assertTrue(nvidia.lent('services:\n  tunarr:\n    deploy:\n      resources:\n        reservations:\n          devices:\n            - driver: nvidia\n'))
+        for no in ('', 'services:\n  tunarr:\n    # devices: ["nvidia.com/gpu=all"]\n', 'services:\n  tunarr:\n    image: x\n  jellyfin:\n    devices: ["nvidia.com/gpu=all"]\n'): self.assertFalse(nvidia.lent(no))

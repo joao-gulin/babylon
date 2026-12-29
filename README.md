@@ -75,7 +75,7 @@ The app is only the control panel. The servers keep running when you close it.
 ## What you need
 - **Linux with systemd**, on a 64-bit Intel or AMD processor
 - **Docker** with the **Compose** plugin
-- **A graphics chip that can encode video.** Check that `ls /dev/dri` lists a `renderD...` file. Almost every Intel or AMD chip from the last ten years works. An NVIDIA card is optional
+- **A graphics chip that can encode video.** Check that `ls /dev/dri` lists a `renderD...` file. Almost every Intel or AMD chip from the last ten years works. An NVIDIA card is optional; install its driver first
 - **An account at a debrid service**, and its API key: [TorBox](https://torbox.app), [Real-Debrid](https://real-debrid.com), [AllDebrid](https://alldebrid.com), [Premiumize](https://www.premiumize.me) or [Debrid-Link](https://debrid-link.com). You can use several side by side. Only TorBox has been tested with a real account so far; for the others, please open an issue and say how it went
 - **Python 3, `curl`, `jq`, `ffmpeg` and `fontconfig`** for the scripts, and `ufw` if you want the setup to open the firewall
 - About 8 GB of memory (16 GB is comfortable), and 10 GB of disk space for the servers and their settings. Films stay at the debrid service
@@ -132,8 +132,7 @@ Without the app, the same steps are:
     scripts/setup-all.sh
     scripts/install-timers.sh
 
-**NVIDIA card.** To let Tunarr use it, install [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), run
-`cp compose.nvidia.example.yaml compose.override.yaml`, and press *Start everything* under Tasks. Then add an encoding profile for the card in Tunarr, and choose that profile for a channel under **Channels**.
+**NVIDIA card.** If your computer has one and its driver runs, steps 3 and 4 set it up: they install [nvidia-container-toolkit](https://github.com/NVIDIA/nvidia-container-toolkit), lend the card to Tunarr, encode a test picture and add the profile *TV 1080p NVIDIA*. On an installation you already have, the app offers this once, and it stays under **Setup** (or run `scripts/setup-nvidia.py on`). Then choose that profile for a channel under **Channels**. With no AMD or Intel graphics beside it, all channels use the card by themselves. Babylon never installs the driver. The installation was tested on Arch, Debian, Ubuntu and Fedora; openSUSE is untested. If you have your own `compose.override.yaml`, it is left alone: copy the lines from `compose.nvidia.example.yaml` yourself.
 
 ## Using the app
 

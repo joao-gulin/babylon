@@ -212,10 +212,26 @@ function debridRow(s) {
 }
 
 // ---- setup
+const NVIDIA = { driver: 'its driver is not running. Install it with your system\'s own tools and restart', toolkit: 'NVIDIA\'s container toolkit is not installed', container: 'Tunarr does not have the card yet', profile: 'Tunarr has no encoding profile for it' };
+function setUpNvidia() { const t = catalog?.tasks.find(t => t.id === 'nvidia'); return t && runTask(t, {}); }
+function nvidiaCheck(n) {
+  if (!n?.card) return [];
+  const li = el('li', {}, el('span', { className: 'dot ' + (n.ready ? 'good' : 'warn'), textContent: `${n.card}: ${n.ready ? 'OK, Tunarr can encode on it' : n.missing.map(m => NVIDIA[m]).join('; ')}` }));
+  if (!n.ready && !n.missing.includes('driver')) li.append(' ', el('button', { textContent: 'Set up the card', onclick: setUpNvidia }));
+  return [li];
+}
+// Offered once by itself. Later it is under Setup.
+async function offerNvidia() {
+  if (localStorage.nvidiaOffered) return;
+  const s = await invoke('setup_checks').catch(() => null), n = s?.nvidia;
+  if (!s?.checks.find(c => c.name === 'Services are configured')?.ok) return; // a new installation does it in its own steps
+  if (!n?.card || n.ready || n.missing.includes('driver')) return;
+  localStorage.nvidiaOffered = 1; setUpNvidia();
+}
 async function loadSetup() {
   loadDebrids(); loadExtras();
   const s = await attempt('setup', () => invoke('setup_checks')); if (!s) return;
-  $('#checks').replaceChildren(...s.checks.map(c => el('li', {}, el('span', { className: 'dot ' + (c.ok ? 'good' : 'bad'), textContent: c.ok ? `${c.name}: OK` : `${c.name}: ${c.help}` }))));
+  $('#checks').replaceChildren(...s.checks.map(c => el('li', {}, el('span', { className: 'dot ' + (c.ok ? 'good' : 'bad'), textContent: c.ok ? `${c.name}: OK` : `${c.name}: ${c.help}` }))), ...nvidiaCheck(s.nvidia));
   const f = $('#settings'); if (f.contains(document.activeElement)) return;
   f.TZ.value = s.values.TZ || '';
   f.RENDER_DEVICE.replaceChildren(el('option', { value: '', textContent: 'Default (/dev/dri/renderD129)' }), ...s.render_devices.map(d => el('option', { value: d, textContent: d })));
@@ -249,6 +265,6 @@ async function start() {
   const c = await attempt('catalog', () => invoke('catalog')); if (!c) return;
   catalog = c;
   $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; return b; }));
-  drawTasks(); drawContainers(); drawLogPicker(); go(view);
+  drawTasks(); drawContainers(); drawLogPicker(); go(view); offerNvidia();
   clearInterval(timer); timer = setInterval(() => { refresh(); if (view === 'automation') loadTimers(); }, EVERY);
 }

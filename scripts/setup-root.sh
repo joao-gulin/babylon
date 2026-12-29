@@ -12,4 +12,6 @@ for p in 8096 8000; do
   ufw route allow proto tcp from $LAN to any port $p comment tv
 done
 ufw reload
+# With an NVIDIA card whose driver runs: what Docker needs to use it. A problem here does not stop the rest.
+if [ -e /proc/driver/nvidia/version ]; then bash "$(dirname "$(realpath "$0")")/setup-nvidia-root.sh" || echo "Continuing without the NVIDIA card. Try again later under Setup."; fi
 echo "Setup finished."

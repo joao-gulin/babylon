@@ -18,6 +18,8 @@ step Sonarr; python3 scripts/setup-sonarr.py
 step "Decypharr and Radarr settings"; python3 scripts/setup-decypharr.py config; python3 scripts/setup-radarr.py config
 step "All services"; docker compose up -d
 wait_for 7878/ping; wait_for 9696/ping; wait_for 8282/
+# Optional, so a problem here does not stop the rest
+step "NVIDIA card"; python3 scripts/setup-nvidia.py on || echo "Continuing without it. Try again later under Setup."
 step Links; python3 scripts/setup-decypharr.py link; python3 scripts/setup-radarr.py link
 python3 scripts/setup-jellyfin-scan.py; python3 scripts/setup-prowlarr.py
 echo; echo "Finished. Add indexers in Prowlarr; the passwords are under Setup in the app."

@@ -1,4 +1,4 @@
-# NVIDIA card for Tunarr, through nvidia-container-toolkit. Copy to compose.override.yaml to use it.
+# NVIDIA card for Tunarr, through nvidia-container-toolkit. scripts/setup-nvidia.py copies this to compose.override.yaml.
 services:
   tunarr:
     devices: ["nvidia.com/gpu=all"]
