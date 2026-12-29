@@ -188,6 +188,9 @@ Seerr looks at your library once a night, so a title can say "On its way" for so
 
 If it is at your debrid service already, use *Preview a show from your debrid files* and then *Add a show from your debrid files* under **Automation > Run something once**. New files can take 10 minutes to appear.
 
+### Subtitles, optional
+Under **Setup > Subtitles** you connect an account of OpenSubtitles.com and choose the languages. Babylon then gets subtitles for the films and shows you have, what is on a channel soonest first. How channels show them: [docs/channels.md](docs/channels.md#subtitles).
+
 ### Other sources, all optional
 Under **Setup > Other sources**:
 

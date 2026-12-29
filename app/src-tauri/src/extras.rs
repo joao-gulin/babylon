@@ -1,4 +1,4 @@
-//! Optional sources beside debrid: qBittorrent behind a VPN, Usenet, and drives on the home network. Also the transfer of containers, and the automations.
+//! Optional sources beside debrid: qBittorrent behind a VPN, Usenet, and drives on the home network. Also subtitles, the transfer of containers, and the automations.
 //! The work is done by scripts. Passwords reach them through their input, where other programs cannot see them.
 use crate::settings;
 use serde::Serialize;
@@ -52,6 +52,7 @@ pub fn run(root: &Path, what: &str, action: &str, values: &Value) -> Result<Stri
         ("holidays", "list" | "change") => "seasons.py",
         ("channel", "try") => "channel.py",
         ("attention", "list" | "hide" | "show-all") => "attention.py",
+        ("subtitles", "status" | "connect" | "check" | "disconnect") => "subtitles.py",
         _ => return Err(format!("Unknown action {what} {action}")),
     };
     let failed = |e: std::io::Error| format!("{script}: {e}");

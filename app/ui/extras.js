@@ -1,5 +1,5 @@
 'use strict';
-// Other sources: qBittorrent behind Mullvad, Usenet, and drives on the home network. All optional.
+// Other sources: qBittorrent behind Mullvad, Usenet, and drives on the home network. And subtitles. All optional.
 let working = false;
 async function loadExtras() {
   if (working || $('#extras').contains(document.activeElement)) return;
@@ -8,7 +8,8 @@ async function loadExtras() {
 // fields: [name, label, properties of the input]
 function sourceForm(fields, button, send) {
   const f = el('form', { hidden: true }, ...fields.map(([name, label, props = {}]) => {
-    const { area, ...rest } = props, i = el(area ? 'textarea' : 'input', { name, autocomplete: 'off', ...rest });
+    const { area, options, value, ...rest } = props, i = el(area ? 'textarea' : options ? 'select' : 'input', { name, autocomplete: 'off', ...rest }, ...(options || []).map(([v, t]) => el('option', { value: v, textContent: t })));
+    if (value !== undefined) i.value = value;
     return el('label', { className: rest.type === 'checkbox' ? 'check' : '' }, ...(rest.type === 'checkbox' ? [i, label] : [label, i]));
   }), el('button', { textContent: button }));
   f.onsubmit = e => { e.preventDefault(); send(Object.fromEntries([...f.elements].filter(i => i.name).map(i => [i.name, i.type === 'checkbox' ? i.checked : i.value])), f); };
@@ -24,11 +25,36 @@ function source(name, about, [cls, text], form, buttons) {
     working = false; return done !== null;
   };
   // What happened stays readable; the page is drawn again after it
-  const after = async ok => { if (!ok) return; const text = said.textContent; document.activeElement?.blur(); await loadExtras(); const again = [...document.querySelectorAll('#extras .request')].find(r => r.dataset.name === name); if (again) again.querySelector('.said').textContent = text; };
+  const after = async ok => { if (!ok) return; const text = said.textContent; const home = box.parentElement; document.activeElement?.blur(); await (home.id === 'subtitles' ? loadSubtitles : loadExtras)(); const again = [...home.querySelectorAll('.request')].find(r => r.dataset.name === name); if (again) again.querySelector('.said').textContent = text; };
   for (const [label, act] of buttons(run, after)) { const b = el('button', { textContent: label, onclick: act }); b.setAttribute('aria-label', `${label}: ${name}`); row.append(b); }
   box.dataset.name = name;
   box.append(el('div', {}, el('b', { textContent: name }), el('small', { textContent: about }), el('span', { className: 'dot ' + cls, textContent: text }), form ? form(run, after) : '', said), row);
   return box;
+}
+// ---- subtitles
+async function loadSubtitles() {
+  if (working || $('#subtitles').contains(document.activeElement)) return;
+  let x; try { x = JSON.parse(await invoke('extra_action', { what: 'subtitles', action: 'status', values: {} })); } catch (e) { x = { problem: String(e) }; }
+  if (!working) $('#subtitles').replaceChildren(subtitleCard(x));
+}
+function subtitleCard(x) {
+  const about = 'A free account at opensubtitles.com allows a few downloads a day, a paid one many more.', name = 'OpenSubtitles.com';
+  if (x.problem) return source(name, about, ['bad', x.problem], null, () => []);
+  const names = Object.entries(x.names), lang = n => x.names[n] || n, none = [['', 'None']], known = names.concat(x.languages.filter(l => !x.names[l]).map(l => [l, l]));
+  const many = x.downloads ? `, ${x.downloads} downloads a day` : '', say = n => n.toLocaleString();
+  const state = !x.connected ? ['', 'Not connected'] : x.refused ? ['bad', 'The login is no longer accepted. Enter it again'] : !x.languages.length ? ['warn', 'Connected, but no language is chosen'] : !x.timer ? ['warn', `Connected${many}. The timer "Get subtitles" is off`]
+    : ['good', `Connected${many}. ${x.languages.map(lang).join(', then ')}. ${say(x.have)} of ${say(x.titles)} films and episodes have subtitles${x.left ? `, ${say(x.left)} still to look up${x.running ? ', working on it now' : ''}` : ''}`];
+  const form = (run, after) => sourceForm([
+    ['username', x.connected ? 'User name, empty to keep the login' : 'User name, not the email address', { required: !x.connected }], ['password', 'Password', { type: 'password', required: !x.connected }],
+    ['first', 'Language', { options: known, value: x.languages[0] || 'en' }], ['second', 'When there is none, this one', { options: none.concat(known), value: x.languages[1] || '' }], ['third', 'And then this one', { options: none.concat(known), value: x.languages[2] || '' }],
+    ['skip', 'None for films and shows that only have sound in the first language', { type: 'checkbox', checked: !x.languages.length || x.not_for.length > 0 }]], x.connected ? 'Save' : 'Check and connect',
+  async (v, f) => {
+    if (!x.plugin && !await ask('Connect OpenSubtitles.com? Jellyfin gets its plugin "Open Subtitles" and restarts for it, so anything playing from Jellyfin stops for a moment.')) return;
+    const languages = [v.first, v.second, v.third].filter((l, i, all) => l && all.indexOf(l) === i);
+    if (await run('subtitles', 'connect', { username: v.username, password: v.password, languages, not_for: v.skip ? [v.first.split('-')[0]] : [] })) { f.reset(); after(true); }
+  });
+  return source(name, about, state, form, (run, after) => [[x.connected ? 'Change' : 'Connect', toggle], ...(x.connected ? [['Check the login', async () => after(await run('subtitles', 'check'))],
+    ['Disconnect', async () => { if (await ask('Disconnect OpenSubtitles.com? No new subtitles come. Those you have stay.')) after(await run('subtitles', 'disconnect')); }]] : [])]);
 }
 const toggle = e => { const f = e.target.closest('.request').querySelector('form'); f.hidden = !f.hidden; if (!f.hidden) f.elements[0].focus(); };
 function drawExtras(x) {

@@ -7,12 +7,21 @@
   subtitles.py try [N]                                   which subtitle the next N titles would get; downloads nothing
   subtitles.py get [N]                                   get them for the next N titles, or for all; stops when the plugin gives no more today
 
+For the app: status; connect with {"username", "password", "languages", "not_for"} as JSON on the input; check; disconnect.
+connect asks OpenSubtitles.com whether it accepts the login, installs the plugin when it is not there, and turns the timer on.
+
 What is on a channel soonest comes first. Each subtitle becomes a small file beside the video, so channels can show it without reading the whole film.
 Files that were there already are never replaced. The plugin reads a part of each video to find the exact match, so this goes one by one with pauses."""
-import fcntl, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import fcntl, json, math, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CONFIG = f'{ROOT}/config/subtitles.json'
+DONE = f'{ROOT}/config/subtitles-done.json'  # what was looked up; only the one that runs writes it
+PLUGIN = 'Open Subtitles'
+UNIT = 'babylon-subtitles'
+NAMES = {'en': 'English', 'pt-BR': 'Portuguese (Brazil)', 'pt': 'Portuguese (Portugal)', 'es': 'Spanish', 'fr': 'French', 'de': 'German', 'it': 'Italian', 'nl': 'Dutch', 'pl': 'Polish', 'sv': 'Swedish',
+         'da': 'Danish', 'no': 'Norwegian', 'fi': 'Finnish', 'cs': 'Czech', 'hu': 'Hungarian', 'ro': 'Romanian', 'tr': 'Turkish', 'el': 'Greek', 'ru': 'Russian', 'uk': 'Ukrainian', 'ja': 'Japanese',
+         'ko': 'Korean', 'zh-CN': 'Chinese (simplified)', 'ar': 'Arabic', 'he': 'Hebrew', 'hi': 'Hindi'}
 CODES = {'pt': 'por', 'en': 'eng', 'es': 'spa', 'fr': 'fra', 'de': 'deu', 'it': 'ita', 'nl': 'nld', 'pl': 'pol', 'sv': 'swe', 'da': 'dan', 'no': 'nor', 'fi': 'fin', 'cs': 'ces', 'hu': 'hun', 'ro': 'ron',
          'tr': 'tur', 'el': 'ell', 'ru': 'rus', 'uk': 'ukr', 'ja': 'jpn', 'ko': 'kor', 'zh': 'zho', 'ar': 'ara', 'he': 'heb', 'hi': 'hin'}
 OLD_CODES = {'pob': 'por', 'fre': 'fra', 'ger': 'deu', 'dut': 'nld', 'cze': 'ces', 'rum': 'ron', 'gre': 'ell', 'chi': 'zho'}
@@ -31,24 +40,32 @@ def three(code):
     return OLD_CODES.get(code) or CODES.get(code) or code
 
 
-def ask(path, method='GET', raw=False):
+def ask(path, method='GET', raw=False, body=None):
     key = json.load(open(f'{ROOT}/config/logins.json'))['jellyfin_api_key']
     base = os.environ.get('JELLYFIN_URL', 'http://localhost:8096').rstrip('/')
-    r = urllib.request.urlopen(urllib.request.Request(base + path, method=method, headers={'Authorization': f'MediaBrowser Token="{key}"'}), timeout=90).read()
+    r = urllib.request.urlopen(urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                                      headers={'Authorization': f'MediaBrowser Token="{key}"', **({} if body is None else {'Content-Type': 'application/json'})}), timeout=90).read()
     return r if raw else json.loads(r or 'null')
 
 
-def settings():
+def read(path):
     try:
-        return json.load(open(CONFIG))
+        return json.load(open(path))
     except FileNotFoundError:
+        return {}
+
+
+def settings():
+    c = read(CONFIG)
+    if not c.get('languages'):
         sys.exit('Choose the languages first, for example: subtitles.py set pt-BR pt en')
+    return {**c, 'done': read(DONE)}
 
 
-def keep(c):
-    with open(CONFIG + '.new', 'w') as f:
-        json.dump(c, f, indent=1, ensure_ascii=False)
-    os.replace(CONFIG + '.new', CONFIG)
+def keep(path, value):
+    with open(path + '.new', 'w') as f:
+        json.dump(value, f, indent=1, ensure_ascii=False)
+    os.replace(path + '.new', path)
 
 
 def beside(video, code):
@@ -191,7 +208,7 @@ def one(item, c):
 
 
 def alone():
-    """One at a time: the one that runs writes the settings file again and again."""
+    """One at a time, so that two never write the same files."""
     lock = open(CONFIG + '.lock', 'w')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -228,7 +245,7 @@ def get(count):
             continue
         old = c['done'].get(item['Path'], {})
         c['done'][item['Path']] = {'language': code or old.get('language'), 'time': int(time.time())}
-        keep(c)
+        keep(DONE, c['done'])
         if code:
             new += 1
             told = False
@@ -247,16 +264,123 @@ def get(count):
         tell_tunarr()
 
 
+def choose(langs, no):
+    if not isinstance(langs, list) or not isinstance(no, list) or not langs or not all(isinstance(l, str) and re.fullmatch(r'[a-z]{2}(-[A-Za-z]{2})?', l) for l in langs + no):
+        sys.exit('Use codes of two letters: pt-BR pt en')
+    keep(CONFIG, {**read(CONFIG), 'languages': list(dict.fromkeys(langs)), 'not_for': no})
+
+
+# ---- the login, for the app
+def plugin():
+    return next((p for p in ask('/Plugins') if p['Name'] == PLUGIN), None)
+
+
+def install():
+    """Jellyfin loads a new plugin only when it starts."""
+    offer = next((p for p in ask('/Packages') if p['name'] == PLUGIN), None)
+    if not offer:
+        sys.exit('Jellyfin does not offer the plugin "Open Subtitles". Look at Dashboard > Plugins > Repositories.')
+    ask(f'/Packages/Installed/{urllib.parse.quote(PLUGIN)}?assemblyGuid={offer["guid"]}&version={offer["versions"][0]["version"]}', 'POST')
+    for _ in range(60):
+        time.sleep(1)
+        if plugin():
+            break
+    else:
+        sys.exit('Jellyfin did not install the plugin. Look at its log.')
+    ask('/System/Restart', 'POST')
+    time.sleep(4)
+    for _ in range(90):
+        try:
+            p = plugin()
+            if p and p['Status'] == 'Active':
+                return p
+        except (OSError, ValueError):
+            pass
+        time.sleep(1)
+    sys.exit('Jellyfin did not start the plugin. Look at its log.')
+
+
+def allowed(name, password):
+    """Asks OpenSubtitles.com, through the plugin, and says how many downloads a day the account has."""
+    try:
+        return ask('/Jellyfin.Plugin.OpenSubtitles/ValidateLoginInfo', 'POST', body={'Username': name, 'Password': password}).get('Downloads')
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 401):
+            sys.exit('OpenSubtitles.com did not accept this login. Use the user name, not the email address, of an account at opensubtitles.com (not .org).')
+        sys.exit(f'OpenSubtitles.com could not check the login now ({e.code}). Try again later.')
+
+
+def systemctl(*args):
+    return subprocess.run(['systemctl', '--user', *args], capture_output=True, text=True)
+
+
+def connect(v):
+    name, password = str(v.get('username') or '').strip(), str(v.get('password') or '').strip()
+    p = plugin()
+    if bool(name) != bool(password):
+        sys.exit('Fill in both the user name and the password')
+    old = ask(f'/Plugins/{p["Id"]}/Configuration') if p and p['Status'] == 'Active' else {}
+    if not name and not old.get('Username'):
+        sys.exit('Fill in the user name and the password')
+    choose(v.get('languages'), v.get('not_for') or [])
+    if name:
+        if not p or p['Status'] != 'Active':
+            p = install()
+            old = ask(f'/Plugins/{p["Id"]}/Configuration')
+        n = allowed(name, password)
+        ask(f'/Plugins/{p["Id"]}/Configuration', 'POST', body={**old, 'Username': name, 'Password': password, 'CredentialsInvalid': False})
+        keep(CONFIG, {**read(CONFIG), 'downloads': n})
+    if systemctl('cat', UNIT + '.timer').returncode:
+        subprocess.run([f'{ROOT}/scripts/install-timers.sh'], capture_output=True)
+        systemctl('daemon-reload')
+    systemctl('try-restart', UNIT + '.service')  # a run that is going on has the old languages
+    on = systemctl('enable', '--now', UNIT + '.timer')
+    print('Saved. ' + ('Subtitles come by themselves now, what is on a channel soonest first.' if not on.returncode else 'The timer "Get subtitles" did not start: ' + on.stderr.strip()[-200:]))
+
+
+def check():
+    p = plugin()
+    old = ask(f'/Plugins/{p["Id"]}/Configuration') if p and p['Status'] == 'Active' else {}
+    if not old.get('Username'):
+        sys.exit('There is no login yet')
+    n = allowed(old['Username'], old['Password'])
+    keep(CONFIG, {**read(CONFIG), 'downloads': n})
+    print(f'The login works. This account can download {n} subtitles a day.')
+
+
+def disconnect():
+    systemctl('disable', '--now', UNIT + '.timer')
+    systemctl('stop', UNIT + '.service')
+    p = plugin()
+    if p and p['Status'] == 'Active':
+        ask(f'/Plugins/{p["Id"]}/Configuration', 'POST', body={**ask(f'/Plugins/{p["Id"]}/Configuration'), 'Username': '', 'Password': '', 'CredentialsInvalid': False})
+    keep(CONFIG, {k: x for k, x in read(CONFIG).items() if k != 'downloads'})
+    print('Disconnected. The subtitles you have stay.')
+
+
+def status():
+    """Never the password."""
+    c, p = {'languages': [], 'not_for': [], **read(CONFIG), 'done': read(DONE)}, plugin()
+    login = ask(f'/Plugins/{p["Id"]}/Configuration') if p and p['Status'] == 'Active' else {}
+    out = {'names': NAMES, 'languages': c['languages'], 'not_for': c['not_for'], 'downloads': c.get('downloads'), 'plugin': bool(login), 'connected': bool(login.get('Username')),
+           'refused': bool(login.get('CredentialsInvalid')), 'timer': systemctl('is-active', UNIT + '.timer').stdout.strip() == 'active', 'running': systemctl('is-active', UNIT + '.service').stdout.strip() == 'activating'}
+    if out['connected'] and c['languages']:
+        items, now = ask('/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaStreams,Path')['Items'], time.time()
+        out.update(titles=len(items), have=sum(rank(i, c) < len(c['languages']) for i in items if i.get('Path')), left=sum(needs(i, c, now) for i in items))
+    print(json.dumps(out))
+
+
 def main(args):
     if args[:1] == ['set'] and len(args) > 1:
         i = args.index('--not-for') if '--not-for' in args else len(args)
         langs, no = args[1:i], args[i + 1:]
-        if not langs or not all(re.fullmatch(r'[a-z]{2}(-[A-Za-z]{2})?', l) for l in langs + no):
-            sys.exit('Use codes of two letters: pt-BR pt en')
-        lock = alone()  # noqa: F841
-        done = json.load(open(CONFIG)).get('done', {}) if os.path.exists(CONFIG) else {}
-        keep({'languages': langs, 'not_for': no, 'done': done})
+        choose(langs, no)
         print('Subtitles: ' + ', then '.join(langs) + (f'. None for films and shows that only have {", ".join(no)}' if no else ''))
+    elif args in (['status'], ['check'], ['disconnect'], ['connect']):
+        try:
+            connect(json.load(sys.stdin)) if args == ['connect'] else globals()[args[0]]()
+        except OSError as e:
+            sys.exit(f'Jellyfin does not answer: {e}')
     elif args == ['list']:
         c = settings()
         items, left, when = missing(c)

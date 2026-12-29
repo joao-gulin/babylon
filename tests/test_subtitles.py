@@ -1,5 +1,5 @@
 """Tests that need no service: python3 -m unittest discover tests"""
-import importlib.util, pathlib, tempfile, unittest
+import contextlib, importlib.util, io, json, pathlib, subprocess, tempfile, unittest, urllib.error
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -91,6 +91,64 @@ class Files(unittest.TestCase):
             c = {**CONFIG, 'done': {f'{d}/Film.mkv': {'language': 'pt', 'time': 0}}}
             self.assertEqual(self.run_one(d, c, {'pt-BR': [sub('Film')]}), 'pt-BR')
             self.assertNotEqual(mine.read_text(), 'old')
+
+
+class Login(unittest.TestCase):
+    """A pretend Jellyfin. The settings files are in a folder of their own."""
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.saved, self.calls, self.answer = {'Username': '', 'Password': '', 'CustomApiKey': 'x', 'CredentialsInvalid': True}, [], {'Downloads': 20}
+        for name, value in (('CONFIG', d.name + '/s.json'), ('DONE', d.name + '/d.json'), ('ask', self.ask), ('systemctl', self.systemctl)):
+            p = mock.patch.object(su, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def systemctl(self, *args):
+        self.calls.append(args[0])
+        return subprocess.CompletedProcess(args, 0, 'active', '')
+
+    def ask(self, path, method='GET', raw=False, body=None):
+        if path == '/Plugins':
+            return [{'Name': su.PLUGIN, 'Status': 'Active', 'Id': 'p'}]
+        if path.endswith('ValidateLoginInfo'):
+            if body['Password'] != 'right':
+                raise urllib.error.HTTPError(path, 401, 'no', {}, None)
+            return self.answer
+        if path == '/Plugins/p/Configuration':
+            if method == 'POST':
+                self.saved = body
+            return self.saved
+        return {'Items': []}
+
+    def say(self, f, *args):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            f(*args)
+        return out.getvalue()
+
+    def test_connect(self):
+        self.say(su.connect, {'username': ' me ', 'password': 'right', 'languages': ['pt-BR', 'en'], 'not_for': ['pt']})
+        self.assertEqual(self.saved, {'Username': 'me', 'Password': 'right', 'CustomApiKey': 'x', 'CredentialsInvalid': False})
+        self.assertIn('enable', self.calls)
+        said = self.say(su.status)
+        self.assertNotIn('right', said)
+        self.assertEqual([json.loads(said)[k] for k in ('connected', 'downloads', 'languages')], [True, 20, ['pt-BR', 'en']])
+
+    def test_wrong_login_is_not_saved(self):
+        with self.assertRaisesRegex(SystemExit, 'did not accept'):
+            su.connect({'username': 'me', 'password': 'wrong', 'languages': ['en']})
+        self.assertEqual((self.saved['Username'], self.calls), ('', []))
+
+    def test_languages_alone(self):
+        self.assertRaises(SystemExit, su.connect, {'languages': ['en']})  # no login yet
+        self.saved.update(Username='me', Password='right')
+        self.say(su.connect, {'username': '', 'password': '', 'languages': ['en']})
+        self.assertEqual((su.settings()['languages'], self.saved['Password']), (['en'], 'right'))
+
+    def test_disconnect(self):
+        self.saved.update(Username='me', Password='right')
+        self.say(su.disconnect)
+        self.assertEqual((self.saved['Username'], self.saved['Password'], self.saved['CustomApiKey']), ('', '', 'x'))
 
 
 if __name__ == '__main__':

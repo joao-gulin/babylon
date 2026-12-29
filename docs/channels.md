@@ -215,9 +215,10 @@ Under **Automation > Run something once > Commercials**, the app can download Am
 ## Subtitles
 A channel shows subtitles that are separate files beside the video. Those inside a video need Tunarr's "subtitle extraction", which reads every coming film whole: too much for files that come over the internet. `scripts/subtitles.py` gets separate ones from OpenSubtitles.com:
 
-1. In Jellyfin, install the plugin **Open Subtitles** (Dashboard > Plugins), restart Jellyfin, and enter your account there. A free account gives a few downloads a day.
-2. `scripts/subtitles.py set pt-BR pt en --not-for pt`: the languages, the best one first. `--not-for` leaves out what only has sound in that language.
-3. Turn on the timer **Get subtitles**, or run `scripts/subtitles.py get`. `list` shows what is missing and `try` what it would choose.
+1. In the app, open **Setup > Subtitles** and press **Connect**. Enter your account of opensubtitles.com and choose up to three languages. Babylon checks the login, puts the plugin **Open Subtitles** in Jellyfin and turns the timer **Get subtitles** on. A free account gives a few downloads a day.
+2. Give the channel its `subtitles` (see above), or fill them in under **Look and sound** in its editor.
+
+Without the app: enter your login in Jellyfin's plugin, then `scripts/subtitles.py set pt-BR pt en --not-for pt` and turn the timer on. `list` shows what is missing and `try` what it would choose.
 
 What is on a channel soonest comes first. Subtitles made by machines are left out, and so are those that do not fit the length or the speed of the video. A title without a good one is looked up again after two weeks. The channel needs `subtitles` above.
 
