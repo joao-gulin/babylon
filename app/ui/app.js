@@ -175,7 +175,8 @@ function card(task) {
 }
 function drawTasks() {
   const groups = Map.groupBy(catalog.tasks.filter(t => !t.hidden), t => t.group), setup = groups.get('Setup') || []; groups.delete('Setup');
-  refill($('#tasklist'), ...[...groups].flatMap(([g, list]) => [el('h2', { textContent: g }), el('div', { className: 'cards' }, ...list.map(card))]));
+  const open = new Set([...document.querySelectorAll('#tasklist details[open]')].map(d => d.firstChild.textContent));
+  refill($('#tasklist'), ...[...groups].map(([g, list]) => el('details', { open: open.has(g) }, el('summary', { textContent: g }), el('div', { className: 'cards' }, ...list.map(card)))));
   refill($('#setuptasks'), ...setup.map(card));
 }
 
@@ -261,10 +262,10 @@ $('#showlogins').onclick = async e => {
 // ---- start
 function go(name) {
   if (view === 'logs' && name !== 'logs') stopLogs();
-  view = name; $('#pagetitle').textContent = name === 'first' ? '' : document.querySelector(`nav [data-view=${name}]`).textContent; $('main').scrollTop = 0;
+  view = name; $('#pagetitle').textContent = name === 'first' ? '' : [...document.querySelector(`nav [data-view=${name}]`).childNodes].find(n => n.nodeType === 3).data; $('main').scrollTop = 0;
   for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  if (name === 'automation') { loadTimers(); loadAutomations(); } if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); loadHolidays(); } if (name === 'attention' && !attention) loadAttention(); if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
+  if (name === 'automation') { loadTimers(); loadAutomations(); } if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); loadHolidays(); } if (name === 'attention' && !attention) loadAttention(); showAttention(); if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
 }
 for (const b of document.querySelectorAll('nav [data-view]')) b.onclick = () => go(b.dataset.view);
 let timer;
@@ -275,6 +276,6 @@ async function start() {
   const c = await attempt('catalog', () => invoke('catalog')); if (!c) return;
   catalog = c;
   $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; b.append(icon('external')); return b; }));
-  drawTasks(); drawContainers(); drawLogPicker(); await loadSteps(true); go(view); offerNvidia();
+  drawTasks(); drawContainers(); drawLogPicker(); await loadSteps(true); go(view); offerNvidia(); lookQuietly();
   clearInterval(timer); timer = setInterval(() => { refresh(); loadSteps(); if (view === 'automation') { loadTimers(); loadAutomations(); } }, EVERY);
 }

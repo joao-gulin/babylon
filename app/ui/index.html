@@ -4,15 +4,15 @@
 <body>
 <nav aria-label="Sections">
   <div class="brand"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M24 8h16v16h10v16h10v16H42V44a10 10 0 0 0-20 0v12H4V40h10V24h10z"/></svg>Babylon</div>
+  <button data-view="attention" hidden>Needs attention</button>
   <button data-view="first" hidden>Start here</button>
   <button data-view="dashboard" aria-current="page">Dashboard</button>
-  <button data-view="media">Library</button>
   <button data-view="channels">Channels</button>
-  <button data-view="attention">Needs attention</button>
+  <button data-view="media">Library</button>
+  <h2 id="managetitle">Manage</h2>
+  <button data-view="automation">Automation</button>
   <button data-view="indexers">Indexers</button>
   <button data-view="logs">Logs</button>
-  <button data-view="tasks">Tasks</button>
-  <button data-view="automation">Automation</button>
   <button data-view="setup">Setup</button>
   <h2 id="pagestitle">Pages</h2>
   <div id="pages"></div>
@@ -31,6 +31,7 @@
   <section id="dashboard">
     <h2>This computer</h2>
     <div id="tiles" class="tiles"></div>
+    <p id="attentionknown" class="muted" hidden><span></span> <button>Show</button></p>
     <h2>Containers</h2>
     <div class="scroll"><table>
       <thead><tr><th>Service</th><th>State</th><th class="num" title="100% is one processor core">CPU</th><th>Last 5 minutes</th><th class="num">Memory</th><th></th></tr></thead>
@@ -89,10 +90,10 @@
     </div>
     <div id="terminals"></div>
   </section>
-  <section id="tasks" hidden><div id="tasklist"></div></section>
   <section id="automation" hidden><div class="guidehead"><h2>Your automations</h2><button id="newautomation" class="primary">New automation</button></div>
     <p class="muted">When something happens, run some steps. They also run when this app is closed, as long as you are signed in to this computer.</p><div id="automations" class="cards"></div>
-    <h2>Included</h2><p class="muted">Jobs that come with Babylon.</p><div id="timers" class="cards"></div></section>
+    <h2>Included</h2><p class="muted">Jobs that come with Babylon.</p><div id="timers" class="cards"></div>
+    <h2>Run something once</h2><p class="muted">The same jobs an automation can do, started by hand.</p><div id="tasklist"></div></section>
   <section id="setup" hidden>
     <h2>Project folder</h2>
     <form id="folder" class="row"><input name="dir" aria-label="Project folder" placeholder="/home/you/babylon" required><button>Use this folder</button></form>

@@ -168,7 +168,7 @@ Channels can share folders:
 The folders must be inside `/srv/media`, because Tunarr sees nothing else.
 
 ### Old commercials
-Under **Tasks > Commercials**, the app can download American TV commercials from the Internet Archive, trim them and remove doubles. You look at contact sheets in `commercials/sheets` and approve them. They end up in `/srv/media/commercials/2000s` and `2010s`; use those folders as above. Check that you may use them where you live.
+Under **Automation > Run something once > Commercials**, the app can download American TV commercials from the Internet Archive, trim them and remove doubles. You look at contact sheets in `commercials/sheets` and approve them. They end up in `/srv/media/commercials/2000s` and `2010s`; use those folders as above. Check that you may use them where you live.
 
 ## Cards
 

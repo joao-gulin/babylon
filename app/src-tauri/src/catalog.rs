@@ -42,7 +42,7 @@ pub struct Task {
     pub fields: Vec<Field>,
     /// Question to ask first, for tasks that interrupt or replace something
     pub confirm: Option<String>,
-    /// Used by another page of the app, so not listed under Tasks
+    /// Used by another page of the app, so not listed under "Run something once"
     #[serde(default)]
     pub hidden: bool,
 }

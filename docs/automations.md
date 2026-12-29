@@ -17,7 +17,7 @@ An automation is: *when* something happens, run these *steps*. Make them in the 
 ## Steps
 They run one after the other. When one fails, the rest is skipped and a message on the desktop says why.
 
-- **Run a task:** everything on the Tasks page except Setup, and *Build*, *New clips* and *Draw cards* for your channels. Your own buttons from `catalog.local.json` are there too. A task that normally asks a question asks it when you save, not when it runs.
+- **Run a task:** everything under *Run something once*, and *Build*, *New clips* and *Draw cards* for your channels. Your own buttons from `catalog.local.json` are there too. A task that normally asks a question asks it when you save, not when it runs.
 - **Start, stop or restart a server**
 - **Show a message.** `{new}` becomes the titles that arrived.
 - **Wait** some minutes

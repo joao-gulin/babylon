@@ -1,6 +1,6 @@
 'use strict';
 // The first steps. Each part of the app appears when it can be used. A finished installation never sees this.
-const OPENS = { servers: ['dashboard', 'indexers', 'logs', 'tasks', 'automation', 'setup'], indexer: ['media'], title: ['channels'] };
+const OPENS = { servers: ['dashboard', 'indexers', 'logs', 'automation', 'setup'], indexer: ['media'], title: ['channels'] };
 let stepsDone = localStorage.stepsDone === '1', asking = false, shownStep = null, noChannels = localStorage.noChannels === '1';
 const task = id => catalog.tasks.find(t => t.id === id);
 // A server that does not answer (null) counts as done: nothing may lock because of it
@@ -54,8 +54,8 @@ $('#next button').onclick = () => go('first');
 function drawSteps(p) {
   const at = p ? STEPS.findIndex(s => !s.done(p)) : -1, open = new Set(['first']);
   for (const [i, s] of STEPS.entries()) if (!p || i < at) for (const v of OPENS[s.id] || []) open.add(v);
-  for (const b of document.querySelectorAll('nav [data-view]')) b.hidden = b.dataset.view === 'first' ? !p : !open.has(b.dataset.view);
-  $('#pages').hidden = $('#pagestitle').hidden = !!p && !open.has('dashboard');
+  for (const b of document.querySelectorAll('nav [data-view]')) if (b.dataset.view !== 'attention') b.hidden = b.dataset.view === 'first' ? !p : !open.has(b.dataset.view);
+  $('#managetitle').hidden = $('#pages').hidden = $('#pagestitle').hidden = !!p && !open.has('dashboard');
   $('#next').hidden = !p || view === 'first'; if (!p) { $('#debridhome').after($('#debridbox')); return open; }
   $('#next span').textContent = `Step ${at + 1} of ${STEPS.length}: ${STEPS[at].name}`;
   // Draw a step again only when it changed, so that nothing typed is lost

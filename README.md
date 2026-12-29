@@ -35,13 +35,12 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 | Page | What you do there |
 |---|---|
 | **Dashboard** | See processor and memory use of every container, heat, disk, battery, graphics card, and how many people are watching. Start, stop and restart containers |
-| **Library** | Search for films and shows, request them, follow requests and downloads, and see what you have and what is missing |
 | **Channels** | A TV guide of every Tunarr channel: what is on, who is watching, watch or stop it. Also design channels: which shows or films, how often, at what time of the day or year, when the breaks come and what fills them |
-| **Needs attention** | Films no channel can show, missing dubs, files that are another film, and stuck downloads, each with a button to repair it |
+| **Library** | Search for films and shows, request them, follow requests and downloads, and see what you have and what is missing |
+| **Needs attention** | Films no channel can show, missing dubs, files that are another film, and stuck downloads, each with a button to repair it. The tab appears at the top, in red, only when there is something new; what you looked at before stays reachable from the Dashboard |
+| **Automation** | Make your own: when a film arrives, at a time, or when a server stops answering, run the steps you choose ([docs/automations.md](docs/automations.md)). Also turn the included nightly and weekly jobs on or off |
 | **Indexers** | The sites Prowlarr searches: add one from its catalogue of over 600, test, change, turn off or delete |
 | **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |
-| **Tasks** | Run the included scripts with a button and read their output: backup, health check, adding shows, preparing commercials |
-| **Automation** | Make your own: when a film arrives, at a time, or when a server stops answering, run the steps you choose ([docs/automations.md](docs/automations.md)). Also turn the included nightly and weekly jobs on or off |
 | **Setup** | Check what is missing, enter your settings, configure the servers, look up the passwords |
 | **Pages** | Open Jellyfin, Tunarr, Seerr, Sonarr, Radarr, Prowlarr and Decypharr, each in its own app window |
 
@@ -165,8 +164,8 @@ Before stopping something that would interrupt viewers, the app tells you how ma
 - When a container stops, its terminal says so and waits for it to come back.
 - **Copy** takes the shown lines, for a bug report. **Logs can hold keys, addresses and titles: read them before you post them.**
 
-### Tasks
-Each card says what it does. Tasks that interrupt viewers or replace something ask first. **Stop** ends a task and everything it started.
+### Run something once
+At the bottom of **Automation** are the included scripts, to start by hand: backup, health check, adding shows, preparing commercials. Each card says what it does. Tasks that interrupt viewers or replace something ask first. **Stop** ends a task and everything it started.
 Closing the app also stops running tasks, but not the servers or the timers.
 
 ### Library: asking for a show or film
@@ -187,7 +186,7 @@ Closing the app also stops running tasks, but not the servers or the timers.
 Requests go through Seerr, so those made there and here are the same. People without this app can keep using Seerr, signing in with their Jellyfin account.
 Seerr looks at your library once a night, so a title can say "On its way" for some hours after it has arrived.
 
-If it is at your debrid service already, use *Preview a show from your debrid files* and then *Add a show from your debrid files* under Tasks. New files can take 10 minutes to appear.
+If it is at your debrid service already, use *Preview a show from your debrid files* and then *Add a show from your debrid files* under **Automation > Run something once**. New files can take 10 minutes to appear.
 
 ### Other sources, all optional
 Under **Setup > Other sources**:
@@ -250,7 +249,7 @@ That version showed TorBox files with rclone in `/srv/media/torbox`. Decypharr's
     docker rm -f tv-rclone
 
 ## When something goes wrong
-Start with **Tasks > Health check**, then open **Logs** for the server that looks wrong.
+Start with **Automation > Run something once > Everyday > Health check**, then open **Logs** for the server that looks wrong.
 
 | What you see | What to do |
 |---|---|
@@ -269,7 +268,7 @@ Start with **Tasks > Health check**, then open **Logs** for the server that look
 Still stuck? Open an issue with the output of the health check and the lines from the log. Take out keys and addresses first.
 
 ## Backups, updates, uninstall
-- **Backup:** Tasks > *Back up settings*, or the weekly timer. It pauses the servers for some seconds. Copies are in `backups/`, and **contain your keys and passwords**.
+- **Backup:** *Back up settings* under **Automation > Run something once**, or the weekly timer. It pauses the servers for some seconds. Copies are in `backups/`, and **contain your keys and passwords**.
 - **Restore:** `docker compose down`, unpack the archive over the project folder (`tar --zstd -xf backups/NAME.tar.zst`), then `docker compose up -d`.
 - **Update the servers:** change the version numbers in `compose.yaml`, then run *Start everything*. Make a backup first, and read the server's release notes.
 - **Update Babylon:** `git pull`, then build again. Your own files are not touched: git ignores them.

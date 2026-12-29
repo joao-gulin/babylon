@@ -40,7 +40,7 @@ function drawAutomations() {
   });
   refill($('#automations'), ...(cards.length ? cards : [el('p', { className: 'empty', textContent: 'None yet. For example: when a new film arrives, show it to Tunarr and rebuild your film channel.' })]));
 }
-// What the tasks would ask on the Tasks page. Nobody is there to answer when a timer runs them.
+// What the tasks would ask when started by hand. Nobody is there to answer when a timer runs them.
 const questions = steps => [...new Set(steps.filter(s => s.type === 'task').map(s => catalog.tasks.find(t => t.id === s.id)?.confirm).filter(Boolean))].map(q => '\n\n' + q.replace(/ Continue\?$/, '')).join('');
 
 const STEP_KINDS = { task: 'Run a task', service: 'Start, stop or restart a server', notify: 'Show a message on this computer', wait: 'Wait' };

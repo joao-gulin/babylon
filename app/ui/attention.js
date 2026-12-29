@@ -3,8 +3,8 @@
 const KINDS = [['hdr', 'Films too heavy for a channel'], ['norule', 'Films on no channel'], ['dub', 'Films without the right sound'], ['file', 'Files that look wrong'], ['queue', 'Downloads that stopped'], ['torbox', 'Stuck in TorBox']];
 let attention = null, checking = false;
 async function loadAttention() {
-  if (checking) return; checking = true;
-  $('#attentionnote').textContent = 'Checking…'; $('#attentionagain').disabled = true;
+  $('#attentionnote').textContent = 'Checking…'; if (checking) return; // the quiet check fills the page too
+  checking = true; $('#attentionagain').disabled = true;
   const text = await attempt('attention', () => invoke('extra_action', { what: 'attention', action: 'list', values: {} }));
   checking = false; $('#attentionagain').disabled = false;
   if (text) { attention = JSON.parse(text); drawAttention(); } else $('#attentionnote').textContent = '';
@@ -17,8 +17,30 @@ function drawAttention() {
     const list = items.filter(x => x.kind === kind); if (!list.length) return [];
     const box = el('details', { open: attention.drawn ? open.has(kind) : list.length <= 10 }, el('summary', { textContent: `${title}: ${list.length}` }), ...list.map(attentionRow(task))); box.dataset.kind = kind; return [box];
   }));
-  attention.drawn = true;
+  attention.drawn = true; showAttention();
 }
+// The tab is there only for something new, and goes away once that was looked at. The Dashboard keeps a way to what is known.
+let looked = new Set(JSON.parse(localStorage.attentionKnown || '[]'));
+function showAttention() {
+  if (!attention) return;
+  const { items, notes } = attention, tab = $('nav [data-view=attention]'), fresh = items.filter(x => !looked.has(x.id)).length;
+  tab.hidden = !fresh && view !== 'attention';
+  tab.querySelector('.count')?.remove(); if (fresh) tab.append(el('span', { className: 'count', textContent: fresh, title: `${fresh} new` }));
+  $('#attentionknown').hidden = !!fresh || !items.length;
+  $('#attentionknown span').textContent = `${items.length} known ${items.length === 1 ? 'thing' : 'things'} could be better.`;
+  if (view !== 'attention') return;
+  // What went away may come back as new. Not when a server did not answer: then it only looks as if it went away
+  looked = new Set([...(notes.length ? looked : []), ...items.map(x => x.id)]); localStorage.attentionKnown = JSON.stringify([...looked]);
+}
+// Now and then, without a word when it does not work: the page itself says why
+async function lookQuietly() {
+  if (checking || view === 'attention' || document.hidden || $('nav [data-view=dashboard]').hidden) return;
+  checking = true;
+  try { attention = JSON.parse(await invoke('extra_action', { what: 'attention', action: 'list', values: {} })); drawAttention(); } catch { /* next time */ }
+  checking = false; if (view === 'attention' && !attention) loadAttention();
+}
+setInterval(lookQuietly, 30 * 60000);
+$('#attentionknown button').onclick = () => go('attention');
 const attentionRow = task => x => {
   const buttons = el('div', { className: 'row' }), button = (label, act) => { const b = el('button', { textContent: label, onclick: act }); b.dataset.key = x.id + label; b.setAttribute('aria-label', `${label}: ${x.title}`); buttons.append(b); };
   const gone = () => { attention.items = attention.items.filter(y => y.id !== x.id); drawAttention(); };

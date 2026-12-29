@@ -139,3 +139,7 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 .menu summary .icon{stroke-width:3}
 #editor .fields>*+*:not(h3),#automation-editor .fields>*+*:not(h3){margin-top:12px}.fields:focus-visible{outline:1px solid var(--line)}
 #channellist{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
+/* the tab for something new */
+nav [data-view=attention]{border:1px solid var(--bad);color:var(--bad);font-weight:500;margin-bottom:10px}nav [data-view=attention]:hover:not(:disabled),nav [data-view=attention][aria-current]{border-color:var(--bad);color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,transparent)}nav .count{margin-left:auto}
+#attentionknown{display:flex;align-items:center;gap:10px;margin:12px 0 0}
+#tasklist details{border:1px solid var(--line);border-radius:10px;background:var(--card);margin-bottom:8px;box-shadow:var(--shade)}#tasklist summary{cursor:pointer;padding:11px 16px;font-weight:500}#tasklist .cards{padding:4px 16px 16px}
