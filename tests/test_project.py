@@ -81,6 +81,13 @@ class App(unittest.TestCase):
         lock = re.search(r'name = "babylon"\nversion = "(.*)"', read('app/src-tauri/Cargo.lock'))[1]
         self.assertEqual({cargo, lock, json.loads(read('app/src-tauri/tauri.conf.json'))['version']}, {cargo})
 
+    def test_packages_can_be_made(self):
+        """Tauri looks at these only at the very end of a release"""
+        b = json.loads(read('app/src-tauri/tauri.conf.json'))['bundle']
+        self.assertIn(b['category'], ('Entertainment', 'Music', 'Photography', 'Utility', 'Video'))
+        for f in b['icon']:
+            self.assertIn('app/src-tauri/' + f, FILES)
+
 
 if __name__ == '__main__':
     unittest.main()
