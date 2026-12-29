@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Link Prowlarr to Sonarr (indexers sync over) and to FlareSolverr and Trawl
-(used by indexers tagged "flaresolverr" or "trawl").
+(used by indexers tagged "flaresolverr" or "trawl"; the app sets those tags).
 Safe to rerun. Adds no indexers."""
 ROOT=__import__('os').path.dirname(__import__('os').path.dirname(__import__('os').path.realpath(__file__)))
 import json, re, urllib.request

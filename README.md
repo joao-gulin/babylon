@@ -123,7 +123,7 @@ Open **Setup** in the app and work from top to bottom. The checks at the top tur
 4. **Configure the services.** This starts the servers, makes the accounts and passwords, and connects the servers to each other. The first time it also downloads them, which can take a while.
 5. **Install the timers**, then turn them on under **Automation**.
 6. **Show passwords** at the bottom of the page gives the sign-ins that were made.
-7. **Add indexers** on the Indexers page. Sonarr and Radarr get them by themselves. If an indexer is blocked by Cloudflare, give it the tag `flaresolverr` or `trawl`, not both.
+7. **Add indexers** on the Indexers page. Sonarr and Radarr get them by themselves. Sites that check your browser get a helper by themselves.
 
 Without the app, the same steps are:
 
@@ -189,7 +189,8 @@ Under **Setup > Debrid services** you can connect, change or disconnect a servic
 Indexers are the sites Prowlarr searches. Sonarr and Radarr get every change by themselves.
 
 - Search the catalogue and press **Add**. Public sites need no account; for the others, fill in what the site gives its members.
-- **Test and save** visits the site first. If that fails because the site checks your browser, choose a *Cloudflare helper* (FlareSolverr or Trawl). **Save anyway** skips the test.
+- **Test and save** visits the site first. If the site checks your browser (Cloudflare), Babylon finds out which helper gets through, FlareSolverr or Trawl, and sets it. You never add tags yourself. **Save anyway** skips the test.
+- **Test** does the same for an indexer you already have: if its helper stopped working, it tries the other one. Indexers added on Prowlarr's own page are repaired when you open this page. To choose a helper yourself, see *More settings* in the form.
 - A label says when many searches fail or when Prowlarr paused a site after errors.
 
 Use only sites and files you have the right to use.

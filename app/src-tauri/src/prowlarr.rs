@@ -24,6 +24,10 @@ pub struct Indexer {
     pub failed: u64,
     /// Average answer time in milliseconds
     pub speed: u64,
+    /// The Cloudflare helper it goes through
+    pub helper: Option<String>,
+    /// The site is known to check browsers, but no helper is set
+    pub wants_helper: bool,
 }
 
 /// One of the sites Prowlarr knows how to search
@@ -37,7 +41,7 @@ pub struct Known {
     pub privacy: String,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Clone)]
 pub struct Helper {
     pub name: String,
     pub tag: u64,
@@ -76,6 +80,9 @@ pub struct Filled {
     pub name: String,
     pub enable: bool,
     pub priority: u64,
+    /// Find out whether a Cloudflare helper is needed, and which one works
+    #[serde(default)]
+    pub auto: bool,
     pub helper: Option<u64>,
     pub values: Map<String, Value>,
 }
@@ -94,7 +101,33 @@ fn secret(f: &Value) -> bool {
     f["type"] == "password" || !matches!(f["privacy"].as_str(), None | Some("normal")) || ["cookie", "passkey", "apikey", "token"].iter().any(|w| name.contains(w))
 }
 fn shown(f: &Value) -> bool {
-    f["hidden"].as_str().unwrap_or("visible") == "visible"
+    // The note about FlareSolverr is for people who set tags by hand
+    f["hidden"].as_str().unwrap_or("visible") == "visible" && f["name"] != ASKS
+}
+/// Prowlarr's catalogue has this note on sites that check browsers
+const ASKS: &str = "info_flaresolverr";
+fn asks_for_helper(v: &Value) -> bool {
+    list(&v["fields"]).any(|f| f["name"] == ASKS)
+}
+fn tags(v: &Value) -> Vec<u64> {
+    list(&v["tags"]).filter_map(Value::as_u64).collect()
+}
+fn current<'a>(v: &Value, helpers: &'a [Helper]) -> Option<&'a Helper> {
+    let tags = tags(v);
+    helpers.iter().find(|h| tags.contains(&h.tag))
+}
+/// The same indexer with this helper, or none. Other tags stay.
+fn with_helper(v: &Value, helpers: &[Helper], helper: Option<u64>) -> Value {
+    let mut tags: Vec<u64> = tags(v).into_iter().filter(|t| !helpers.iter().any(|h| h.tag == *t)).collect();
+    tags.extend(helper);
+    let mut v = v.clone();
+    v["tags"] = json!(tags);
+    v
+}
+/// Would another helper change this answer? A wrong password would only be sent again.
+fn blocked(why: &str, helped: bool) -> bool {
+    let why = why.to_lowercase();
+    why.contains("cloudflare") || helped && ["flaresolverr", "trawl", "timed out", "timeout", "canceled"].iter().any(|w| why.contains(w))
 }
 /// Prowlarr's notes hold small pieces of HTML
 fn plain(html: &str) -> String {
@@ -129,10 +162,9 @@ fn form(v: &Value, helpers: Vec<Helper>, new: bool) -> Form {
         if saved { value = "".into(); }
         Field { name, label: text(&f["label"]), help: plain(f["helpText"].as_str().unwrap_or("")), kind, advanced: f["advanced"] == true, value, saved, options }
     }).collect();
-    let tags: Vec<u64> = list(&v["tags"]).filter_map(Value::as_u64).collect();
     Form {
         name: text(&v["name"]), about: text(&v["description"]), enable: new || v["enable"] == true, priority: v["priority"].as_u64().unwrap_or(25),
-        helper: helpers.iter().map(|h| h.tag).find(|t| tags.contains(t)), helpers, fields,
+        helper: current(v, &helpers).map(|h| h.tag), helpers, fields,
     }
 }
 
@@ -143,9 +175,7 @@ fn fill(v: &mut Value, filled: &Filled, helpers: &[Helper]) -> Result<(), String
     if filled.helper.is_some_and(|t| !helpers.iter().any(|h| h.tag == t)) {
         return Err("Unknown Cloudflare helper".into());
     }
-    let mut tags: Vec<u64> = list(&v["tags"]).filter_map(Value::as_u64).filter(|t| !helpers.iter().any(|h| h.tag == *t)).collect();
-    tags.extend(filled.helper);
-    v["tags"] = json!(tags);
+    if !filled.auto { *v = with_helper(v, helpers, filled.helper); }
     v["name"] = filled.name.trim().into();
     v["enable"] = filled.enable.into();
     v["priority"] = filled.priority.into();
@@ -177,11 +207,12 @@ impl Prowlarr {
     }
 
     pub fn indexers(&self) -> Result<Vec<Indexer>, String> {
-        let (all, status, stats) = thread::scope(|s| {
+        let (all, status, stats, helpers) = thread::scope(|s| {
+            let helpers = s.spawn(|| self.helpers());
             let (status, stats) = (s.spawn(|| self.call("GET", "/indexerstatus", None)), s.spawn(|| self.call("GET", "/indexerstats", None)));
             // Only extras: without them the list is still useful
             let extra = |j: thread::ScopedJoinHandle<Result<Value, String>>| j.join().ok().and_then(Result::ok).unwrap_or(Value::Null);
-            (self.call("GET", "/indexer", None), extra(status), extra(stats))
+            (self.call("GET", "/indexer", None), extra(status), extra(stats), helpers.join().unwrap_or_default())
         });
         let mut out: Vec<Indexer> = list(&all?).filter_map(|v| {
             let id = v["id"].as_u64()?;
@@ -193,6 +224,7 @@ impl Prowlarr {
                 paused_until: list(&status).find(|s| s["indexerId"] == id).and_then(|s| s["disabledTill"].as_str()).map(String::from),
                 searches: number(s, &["numberOfQueries", "numberOfRssQueries"]), failed: number(s, &["numberOfFailedQueries", "numberOfFailedRssQueries"]),
                 speed: number(s, &["averageResponseTime"]),
+                helper: current(v, &helpers).map(|h| h.name.clone()), wants_helper: !helpers.is_empty() && asks_for_helper(v) && current(v, &helpers).is_none(),
             })
         }).collect();
         out.sort_by_key(|i| i.name.to_lowercase());
@@ -237,14 +269,65 @@ impl Prowlarr {
             Some(id) => ("PUT", format!("/indexer/{id}")),
             None => ("POST", "/indexer".into()),
         };
-        self.call(method, &format!("{path}?forceSave={force}"), Some(v)).map(|_| ())
+        if !filled.auto {
+            return self.call(method, &format!("{path}?forceSave={force}"), Some(v)).map(|_| ());
+        }
+        let helpers = self.helpers();
+        if force {
+            // Saved without a test: go by what the catalogue says
+            let helper = current(&v, &helpers).or(helpers.first().filter(|_| asks_for_helper(&v))).map(|h| h.tag);
+            return self.call(method, &format!("{path}?forceSave=true"), Some(with_helper(&v, &helpers, helper))).map(|_| ());
+        }
+        if id.is_none() && !asks_for_helper(&v) {
+            // Prowlarr lends an unsaved indexer FlareSolverr without saying so. Only a saved one shows whether it can do without.
+            self.test(&v)?;
+            let new = self.call("POST", "/indexer?forceSave=true", Some(v))?;
+            let id = new["id"].as_u64().ok_or("Prowlarr did not say where it saved this")?;
+            return self.repair(&new, &helpers).inspect_err(|_| { let _ = self.action(id, "delete"); });
+        }
+        let v = self.working(&v, &helpers)?;
+        self.call(method, &format!("{path}?forceSave=true"), Some(v)).map(|_| ())
+    }
+
+    fn test(&self, v: &Value) -> Result<(), String> {
+        self.call("POST", "/indexer/test", Some(v.clone())).map(|_| ())
+    }
+
+    /// Try the indexer as it is, then with each helper, and give back the one that works
+    fn working(&self, v: &Value, helpers: &[Helper]) -> Result<Value, String> {
+        let now = current(v, helpers).map(|h| h.tag);
+        let mut order = vec![now];
+        if now.is_none() && asks_for_helper(v) { order.clear(); }
+        order.extend(helpers.iter().map(|h| Some(h.tag)).filter(|t| *t != now));
+        if order.is_empty() { order.push(None); }
+        let mut why = String::new();
+        for helper in order {
+            let next = with_helper(v, helpers, helper);
+            match self.test(&next) {
+                Ok(()) => return Ok(next),
+                Err(e) => {
+                    let again = blocked(&e, helper.is_some());
+                    why = e;
+                    if !again { break; }
+                }
+            }
+        }
+        if helpers.is_empty() && blocked(&why, false) { why += " No Cloudflare helper is linked: run scripts/setup-prowlarr.py"; }
+        Err(why)
+    }
+
+    /// Test a saved indexer, and save it again when it needs another helper
+    fn repair(&self, v: &Value, helpers: &[Helper]) -> Result<(), String> {
+        let good = self.working(v, helpers)?;
+        if tags(&good) == tags(v) { return Ok(()); }
+        self.call("PUT", &format!("/indexer/{}?forceSave=true", v["id"]), Some(good)).map(|_| ())
     }
 
     pub fn action(&self, id: u64, action: &str) -> Result<(), String> {
         let path = format!("/indexer/{id}");
         match action {
             "delete" => self.call("DELETE", &path, None),
-            "test" => self.call("POST", "/indexer/test", Some(self.call("GET", &path, None)?)),
+            "test" => return self.repair(&self.call("GET", &path, None)?, &self.helpers()),
             "on" | "off" => {
                 let mut v = self.call("GET", &path, None)?;
                 v["enable"] = (action == "on").into();
@@ -274,7 +357,7 @@ mod tests {
         vec![Helper { name: "FlareSolverr".into(), tag: 9 }, Helper { name: "Trawl".into(), tag: 3 }]
     }
     fn filled(values: Value) -> Filled {
-        Filled { name: "Mine".into(), enable: true, priority: 10, helper: Some(3), values: values.as_object().unwrap().clone() }
+        Filled { name: "Mine".into(), enable: true, priority: 10, auto: false, helper: Some(3), values: values.as_object().unwrap().clone() }
     }
 
     #[test]
@@ -298,6 +381,96 @@ mod tests {
         assert_eq!((v["tags"].clone(), v["name"].clone(), v["enable"].clone(), v["priority"].clone()), (json!([7, 3]), json!("Mine"), json!(true), json!(10)));
         assert!(fill(&mut site(), &Filled { helper: Some(99), ..filled(json!({})) }, &helper()).is_err());
         assert!(fill(&mut site(), &Filled { priority: 0, ..filled(json!({})) }, &helper()).is_err());
+    }
+
+    /// A Prowlarr where only some tags get through. Gives back what was asked of it.
+    fn site_behind(works: &'static [u64], error: &'static str) -> (Prowlarr, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let log = heard.clone();
+        thread::spawn(move || for s in l.incoming() {
+            let mut s = BufReader::new(s.unwrap());
+            let (mut first, mut long) = (String::new(), 0);
+            s.read_line(&mut first).unwrap();
+            loop {
+                let mut h = String::new();
+                s.read_line(&mut h).unwrap();
+                if let Some(n) = h.to_lowercase().strip_prefix("content-length:") { long = n.trim().parse().unwrap(); }
+                if h.trim().is_empty() { break; }
+            }
+            let mut body = vec![0; long];
+            s.read_exact(&mut body).unwrap();
+            let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let what = first.rsplit_once(' ').unwrap().0.to_string();
+            log.lock().unwrap().push(format!("{what} {}", v["tags"]));
+            // Like the real one: an unsaved indexer without a helper gets one in secret
+            let ok = !what.contains("/indexer/test") || works.iter().any(|t| tags(&v).contains(t)) || (v["id"].is_null() && !works.is_empty());
+            let mut saved = v.clone();
+            if ok && !v.is_null() { saved["id"] = 5.into(); }
+            let (code, out) = if ok { ("200 OK", saved.to_string()) } else { ("400 Bad Request", json!([{"errorMessage": error}]).to_string()) };
+            write!(s.get_mut(), "HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len()).unwrap();
+        });
+        (Prowlarr { base, key: "k".into() }, heard)
+    }
+    const CF: &str = "Unable to access x, blocked by CloudFlare Protection.";
+
+    #[test]
+    fn the_helper_that_works_is_found() {
+        let asks = json!({"id": 5, "tags": [7], "fields": [{"name": ASKS, "type": "info"}]});
+        // Straight to the helpers when the catalogue says so; other tags stay
+        let (p, heard) = site_behind(&[3], CF);
+        p.repair(&asks, &helper()).unwrap();
+        assert_eq!(*heard.lock().unwrap(), ["POST /indexer/test [7,9]", "POST /indexer/test [7,3]", "PUT /indexer/5?forceSave=true [7,3]"]);
+        // One that works is not touched
+        let (p, heard) = site_behind(&[3], CF);
+        p.repair(&json!({"id": 5, "tags": [3]}), &helper()).unwrap();
+        assert_eq!(*heard.lock().unwrap(), ["POST /indexer/test [3]"]);
+        // A wrong password is sent once
+        let (p, heard) = site_behind(&[], "Wrong password");
+        assert!(p.repair(&json!({"id": 5, "tags": []}), &helper()).unwrap_err().contains("Wrong password"));
+        assert_eq!(heard.lock().unwrap().len(), 1);
+        // Nothing works: nothing is saved
+        let (p, heard) = site_behind(&[], CF);
+        assert!(p.repair(&asks, &helper()).is_err());
+        assert!(!heard.lock().unwrap().iter().any(|h| h.starts_with("PUT")));
+        assert!(p.repair(&asks, &[]).unwrap_err().contains("setup-prowlarr.py"));
+    }
+
+    #[test]
+    fn the_secret_loan_is_seen_through() {
+        // The unsaved test passes, but the saved indexer is blocked
+        let (p, heard) = site_behind(&[9], CF);
+        let v = json!({"tags": [], "fields": []});
+        p.test(&v).unwrap();
+        let new = p.call("POST", "/indexer?forceSave=true", Some(v)).unwrap();
+        p.repair(&new, &helper()).unwrap();
+        assert_eq!(heard.lock().unwrap().last().unwrap(), "PUT /indexer/5?forceSave=true [9]");
+        assert!(!shown(&json!({"name": ASKS})));
+    }
+
+    /// On a throwaway Prowlarr with both helpers linked. BABYLON_TEST_PROWLARR is its address, BABYLON_TEST_ROOT has config/prowlarr/config.xml.
+    #[test]
+    #[ignore]
+    fn throwaway_prowlarr_finds_a_helper() {
+        let p = Prowlarr::new(Path::new(&std::env::var("BABYLON_TEST_ROOT").unwrap()), &std::env::var("BABYLON_TEST_PROWLARR").unwrap()).unwrap();
+        let known = p.known().unwrap();
+        for name in std::env::var("BABYLON_TEST_SITES").unwrap().split(',') {
+            let key = &known.iter().find(|k| k.name == name).unwrap().key;
+            let f = Filled { name: name.into(), enable: true, priority: 25, auto: true, helper: None, values: Map::new() };
+            let saved = p.save(None, key, &f, false);
+            let now = p.indexers().unwrap().into_iter().find(|i| i.name == name);
+            println!("{name}: {saved:?}, saved {}, helper {:?}", now.is_some(), now.as_ref().and_then(|i| i.helper.clone()));
+            assert_eq!(saved.is_ok(), now.is_some());
+            let Some(i) = now else { continue };
+            // Take the tag away, as if it was added on Prowlarr's own page
+            let mut v = p.find(Some(i.id), "").unwrap();
+            v["tags"] = json!([]);
+            p.call("PUT", &format!("/indexer/{}?forceSave=true", i.id), Some(v)).unwrap();
+            let bare = p.indexers().unwrap().into_iter().find(|i| i.name == name).unwrap();
+            println!("  without tag: wants helper {}; test: {:?}; helper after it {:?}", bare.wants_helper, p.action(i.id, "test"), p.indexers().unwrap().into_iter().find(|i| i.name == name).unwrap().helper);
+        }
     }
 
     #[test]

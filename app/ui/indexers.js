@@ -9,9 +9,9 @@ async function openIndexers() {
   if (!known) { $('#knowncount').textContent = 'Reading the catalogue…'; known = await attempt('known', () => invoke('known_indexers')) || null; }
   drawKnown();
 }
-async function loadIndexers() { const l = await attempt('indexers', () => invoke('indexers')); if (l) { mine = l; drawIndexers(); } }
+async function loadIndexers() { const l = await attempt('indexers', () => invoke('indexers')); if (l) { mine = l; drawIndexers(); for (const i of l) if (i.enable && i.wants_helper && !tested.has(i.id)) testIndexer(i.id); } }
 function condition(i) {
-  if (tested.has(i.id)) { const t = tested.get(i.id); return t === null ? ['', 'Testing…'] : t ? ['bad', t] : ['good', 'Works']; }
+  if (tested.has(i.id)) { const t = tested.get(i.id); return t === null ? ['', i.wants_helper ? 'This site checks browsers. Finding a helper that gets through…' : 'Testing…'] : t ? ['bad', t] : ['good', 'Works']; }
   if (!i.enable) return ['', 'Off'];
   if (i.paused_until && new Date(i.paused_until) > new Date()) return ['bad', `Paused by Prowlarr after errors, until ${new Date(i.paused_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`];
   if (i.searches >= 20 && i.failed / i.searches > .3) return ['warn', `${Math.round(i.failed / i.searches * 100)}% of the searches failed`];
@@ -24,14 +24,14 @@ function drawIndexers() {
     const act = async action => { await attempt('indexer', () => invoke('indexer_action', { id: i.id, action })); tested.delete(i.id); loadIndexers(); };
     add('Test', 'test', () => testIndexer(i.id)); add('Edit', 'edit', () => editIndexer(i.id, '', i.name)); add(i.enable ? 'Turn off' : 'Turn on', 'switch', () => act(i.enable ? 'off' : 'on'));
     add('Delete', 'delete', async () => { if (await ask(`Delete ${i.name}? Sonarr and Radarr stop searching there. What you already have stays.`)) act('delete'); });
-    const facts = [i.usenet ? 'Usenet' : 'Torrents', PRIVACY[i.privacy], `priority ${i.priority}`, i.searches && `${i.searches} searches, ${(i.speed / 1000).toFixed(1)} s on average`];
+    const facts = [i.usenet ? 'Usenet' : 'Torrents', PRIVACY[i.privacy], i.helper && `through ${i.helper}`, `priority ${i.priority}`, i.searches && `${i.searches} searches, ${(i.speed / 1000).toFixed(1)} s on average`];
     return el('div', { className: 'request plain' }, el('div', {}, el('b', { textContent: i.name }), el('small', { textContent: facts.filter(Boolean).join(' · ') }), el('span', { className: 'dot ' + cls, textContent: text })), row);
   }) : [el('p', { className: 'empty', textContent: 'No indexers yet. Sonarr and Radarr cannot find anything until you add one below.' })]));
 }
 async function testIndexer(id) {
   tested.set(id, null); drawIndexers();
   try { await invoke('indexer_action', { id, action: 'test' }); tested.set(id, ''); } catch (e) { tested.set(id, String(e)); }
-  drawIndexers();
+  loadIndexers(); // the test may have given it another helper
 }
 $('#testall').onclick = async e => { e.target.disabled = true; const ids = mine.filter(i => i.enable).map(i => i.id); for (const id of ids) tested.set(id, null); drawIndexers(); await Promise.all(ids.map(testIndexer)); e.target.disabled = false; };
 
@@ -58,7 +58,7 @@ async function editIndexer(id, key, name) {
   const label = (text, input, help) => el('label', {}, text, input, ...(help ? [el('span', { textContent: help })] : []));
   const choice = (options, value) => { const s = el('select', {}, ...options.map(([n], i) => el('option', { value: i, textContent: n }))); s.value = Math.max(0, options.findIndex(o => o[1] === value)); return s; };
   const title = el('input', { value: r.name, required: true }), priority = el('input', { type: 'number', min: 1, max: 50, value: r.priority, required: true });
-  const helpers = [['None', null], ...r.helpers.map(h => [h.name, h.tag])], helper = choice(helpers, r.helper), read = {};
+  const using = r.helpers.find(h => h.tag === r.helper), helpers = [[using ? `Automatic (now ${using.name})` : 'Automatic', 'auto'], ['None', null], ...r.helpers.map(h => [`Always ${h.name}`, h.tag])], helper = choice(helpers, 'auto'), read = {};
   const draw = x => {
     if (x.kind === 'info') return x.value ? el('p', { className: 'muted', textContent: [x.label, x.value].filter(Boolean).join(': ') }) : '';
     if (x.kind === 'cardigannCaptcha') return el('p', { className: 'problem', textContent: 'This site asks for a captcha. Add it on the Prowlarr page instead.' });
@@ -70,12 +70,12 @@ async function editIndexer(id, key, name) {
   };
   const hard = r.fields.filter(x => x.advanced).map(draw);
   box.append(label('Name', title), ...r.fields.filter(x => !x.advanced).map(draw),
-    ...(r.helpers.length ? [label('Cloudflare helper', helper, 'For sites that first check your browser. Try without one, and choose one if the test fails.')] : []),
-    el('details', {}, el('summary', { textContent: 'More settings' }), label('Priority', priority, '1 is asked first, 50 last'), ...hard));
+    el('details', {}, el('summary', { textContent: 'More settings' }), label('Priority', priority, '1 is asked first, 50 last'),
+      ...(r.helpers.length ? [label('Cloudflare helper', helper, 'For sites that first check your browser. Automatic tests the site and uses one only when it is needed.')] : []), ...hard));
   const send = async forced => {
-    problem.textContent = ''; force.hidden = true; save.disabled = force.disabled = true; save.textContent = forced ? 'Saving…' : 'Testing, up to 2 minutes…';
+    problem.textContent = ''; force.hidden = true; save.disabled = force.disabled = true; save.textContent = forced ? 'Saving…' : 'Testing, up to 3 minutes…';
     try {
-      await invoke('save_indexer', { id, key, force: forced, filled: { name: title.value, enable: r.enable, priority: Number(priority.value), helper: helpers[helper.value][1], values: Object.fromEntries(Object.entries(read).map(([n, get]) => [n, get()])) } });
+      await invoke('save_indexer', { id, key, force: forced, filled: { name: title.value, enable: r.enable, priority: Number(priority.value), auto: helpers[helper.value][1] === 'auto', helper: helpers[helper.value][1] === 'auto' ? null : helpers[helper.value][1], values: Object.fromEntries(Object.entries(read).map(([n, get]) => [n, get()])) } });
       if (turn === editTurn) d.close(); if (id) tested.delete(id); await loadIndexers(); drawKnown();
     } catch (e) { if (turn === editTurn) { problem.textContent = e; force.hidden = false; } }
     if (turn === editTurn) { save.disabled = force.disabled = false; save.textContent = 'Test and save'; }
@@ -83,4 +83,5 @@ async function editIndexer(id, key, name) {
   f.onsubmit = e => { e.preventDefault(); send(false); }; force.onclick = () => { if (f.reportValidity()) send(true); };
 }
 $('#indexercancel').onclick = () => $('#indexer').close();
-$('#indexer').addEventListener('close', () => { editTurn++; });
+// This event comes late: the window may be open again for another indexer
+$('#indexer').addEventListener('close', () => { if (!$('#indexer').open) editTurn++; });

@@ -109,7 +109,7 @@ services:
     volumes:
       - ./config/prowlarr:/config
 
-  # Solves Cloudflare checks for Prowlarr indexers tagged "flaresolverr". No login, so no port is published;
+  # Solves Cloudflare checks for Prowlarr indexers. The app sets the tag that links them. No login, so no port is published;
   # Prowlarr reaches it at http://flaresolverr:8191. Linked by scripts/setup-prowlarr.py.
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
@@ -120,7 +120,7 @@ services:
       LOG_LEVEL: info
     tmpfs: ["/tmp:size=1G,mode=1777"]   # browser profiles in RAM, not on disk
 
-  # Same job as FlareSolverr, for indexers tagged "trawl" in Prowlarr. No login, so no port is published;
+  # Same job as FlareSolverr, for sites where that one fails. No login, so no port is published;
   # Prowlarr reaches it at http://trawl:8191. Linked by scripts/setup-prowlarr.py.
   trawl:
     image: ghcr.io/germondai/trawl:2.0.1
