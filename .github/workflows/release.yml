@@ -34,6 +34,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir out
-          find app/src-tauri/target/release/bundle -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} out/ \;
-          cd out && test "$(ls | wc -l)" = 3 && sha256sum ./* > SHA256SUMS && cat SHA256SUMS
+          find app/src-tauri/target/release/bundle -type f \( -name 'Babylon*.deb' -o -name 'Babylon*.rpm' -o -name 'Babylon*.AppImage' \) -exec cp {} out/ \;
+          cd out
+          ls -l
+          test "$(find . -type f | wc -l)" = 3
+          sha256sum ./* > ../SHA256SUMS
+          mv ../SHA256SUMS .
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Babylon ${GITHUB_REF_NAME#v}" ./*
