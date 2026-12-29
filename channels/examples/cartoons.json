@@ -1,0 +1,14 @@
+{
+  "name": "Cartoons",
+  "number": 10,
+  "kind": "shows",
+  "groups": [
+    { "name": "Comedy", "share": 60, "shows": ["A Show In Your Library", "Another Show"] },
+    { "name": "Adventure", "share": 40, "shows": ["A Third Show"] }
+  ],
+  "order": "shuffle",
+  "start_every_minutes": 30,
+  "breaks": { "per_program": 2, "minutes": 2.5, "only_over_minutes": 15 },
+  "mix": { "ads": 60, "promos": 20, "bumps": 20 },
+  "cards": { "break_out": "Back in a moment", "break_in": "We're back", "tonight": "Tonight" }
+}

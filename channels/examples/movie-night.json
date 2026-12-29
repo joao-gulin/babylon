@@ -1,0 +1,10 @@
+{
+  "name": "Movie Night",
+  "number": 11,
+  "kind": "movies",
+  "movies": { "genres": [], "without_genres": [], "years": [1900, 2100], "include": [], "exclude": [] },
+  "start_every_minutes": 10,
+  "breaks": { "per_program": 1, "minutes": 2, "only_over_minutes": 60 },
+  "mix": { "ads": 70, "promos": 30, "bumps": 0 },
+  "cards": { "break_out": "Back in 2 minutes", "break_in": "We're back", "tonight": "Tonight's films" }
+}

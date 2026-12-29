@@ -1,0 +1,665 @@
+#!/usr/bin/env python3
+"""Build TV channels in Tunarr from settings files: channels/NAME.json. See docs/channels.md.
+
+  channel.py list                  the channels you have described, and whether they are in Tunarr
+  channel.py library [--json]      shows, film genres and encoding profiles to choose from
+  channel.py new NAME [shows|movies] [NUMBER]   write a first settings file and make the clip folders
+  channel.py preview NAME          what would be on the channel; changes nothing
+  channel.py cards NAME            draw "back soon" and "we're back" cards, when you have none of your own
+  channel.py build NAME            create the channel, or rebuild it with a new schedule
+  channel.py clips NAME            give new clips to Tunarr; every programme keeps its time
+  channel.py tonight NAME|all      redraw the "tonight" card from the guide
+  channel.py remove NAME           take the channel out of Tunarr; your files stay
+
+Needs only Python and, for the cards, ffmpeg. TUNARR_URL chooses another Tunarr (default http://localhost:8000)."""
+import datetime as dt, json, os, re, shutil, socket, subprocess, sys, tempfile, time, uuid
+import urllib.error, urllib.request, xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CHANNELS = os.environ.get('CHANNELS_DIR', ROOT + '/channels')
+TUNARR = os.environ.get('TUNARR_URL', 'http://localhost:8000').rstrip('/')
+API = TUNARR + '/api'
+MINUTE = 60000
+# ads, promos and bumps fill the breaks. The others have a fixed place in every break:
+# break-out, tonight, (ads, promos, bumps), break-in
+FILL = ('ads', 'promos', 'bumps')
+FIXED = ('break-out', 'tonight', 'break-in')
+
+DEFAULTS = {
+    'kind': 'shows',
+    'order': 'shuffle',
+    'start_every_minutes': 30,
+    'breaks': {'per_program': 2, 'minutes': 2.5, 'only_over_minutes': 15},
+    'clips': {},
+    'mix': {'ads': 60, 'promos': 20, 'bumps': 20},
+    'break_title': 'Break',
+    'cards': {},
+}
+CARDS = {
+    'background': '', 'music': '', 'font': '', 'colors': ['#12305c', '#0b1220'], 'text_color': '#ffffff',
+    'break_out': 'Back in a moment', 'break_in': "We're back", 'tonight': 'Tonight',
+    'tonight_from': 19, 'tonight_hours': 8, 'tonight_items': 4, 'time_format': '%H:%M',
+}
+
+
+def stop(message):
+    raise SystemExit(message)
+
+
+# ---- settings files
+
+def names():
+    return sorted(f[:-5] for f in os.listdir(CHANNELS) if f.endswith('.json')) if os.path.isdir(CHANNELS) else []
+
+
+def load(name):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
+        stop(f'"{name}": use small letters, digits and dashes, for example saturday-cartoons')
+    path = f'{CHANNELS}/{name}.json'
+    if not os.path.exists(path):
+        stop(f'{path} does not exist. You have: {", ".join(names()) or "none yet"}')
+    try:
+        user = json.load(open(path))
+    except ValueError as e:
+        stop(f'{path}: {e}')
+    c = {**DEFAULTS, **user, 'slug': name}
+    for key in ('breaks', 'mix'):
+        c[key] = {**DEFAULTS[key], **user.get(key, {})}
+    c['cards'] = {**CARDS, **user.get('cards', {})}
+    problems = check(c)
+    if problems:
+        stop(f'{path}:\n' + '\n'.join('  ' + p for p in problems))
+    return c
+
+
+def check(c):
+    bad = []
+    number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+    if not isinstance(c.get('name'), str) or not c['name'].strip():
+        bad.append('"name" is missing')
+    if not isinstance(c.get('number'), int) or c['number'] < 1:
+        bad.append('"number" must be a whole number, 1 or higher')
+    if c['kind'] not in ('shows', 'movies'):
+        bad.append('"kind" must be "shows" or "movies"')
+    if c['order'] not in ('shuffle', 'next'):
+        bad.append('"order" must be "shuffle" or "next"')
+    if not number(c['start_every_minutes']) or not 1 <= c['start_every_minutes'] <= 240:
+        bad.append('"start_every_minutes" must be from 1 to 240')
+    b = c['breaks']
+    if not all(number(b[k]) for k in DEFAULTS['breaks']) or not 0 <= b['per_program'] <= 10 or b['minutes'] < 0:
+        bad.append('"breaks" needs numbers: per_program (0 to 10), minutes, only_over_minutes')
+    if c['kind'] == 'shows' and not any(g.get('shows') for g in c.get('groups', [])):
+        bad.append('"groups" needs at least one group with shows')
+    if any(not number(g.get('share', 1)) or g.get('share', 1) <= 0 for g in c.get('groups', [])):
+        bad.append('every "share" must be above 0')
+    unknown = [k for k in c['clips'] if k not in FILL + FIXED]
+    if unknown:
+        bad.append(f'"clips" has unknown kinds: {", ".join(unknown)}. Use {", ".join(FILL + FIXED)}')
+    if any(not number(v) or v < 0 for v in c['mix'].values()):
+        bad.append('"mix" needs numbers, 0 or higher')
+    return bad
+
+
+def folders(c, kind):
+    """Folders with this kind of clip: from "clips", or the channel's own folder."""
+    given = c['clips'].get(kind)
+    if given is None:
+        return [own_folder(c, kind)]
+    return [os.path.expanduser(p).rstrip('/') for p in ([given] if isinstance(given, str) else given)]
+
+
+def own_folder(c, kind):
+    return f'/srv/media/channels/{c["slug"]}/{kind}'
+
+
+def clip_files(folder):
+    return sorted(f for f in os.listdir(folder) if f.endswith('.mp4')) if os.path.isdir(folder) else []
+
+
+# ---- Tunarr
+
+def api(method, path, body=None, raw=None, headers=None):
+    data = raw if raw is not None else None if body is None else json.dumps(body).encode()
+    headers = headers or ({'Content-Type': 'application/json'} if body is not None else {})
+    try:
+        answer = urllib.request.urlopen(urllib.request.Request(API + path, method=method, data=data, headers=headers), timeout=90).read()
+    except urllib.error.HTTPError as e:
+        stop(f'Tunarr refused {method} {path}: {e.code} {e.read()[:600].decode(errors="replace")}')
+    except OSError as e:
+        stop(f'Tunarr does not answer at {TUNARR}: {e}')
+    return json.loads(answer) if answer else None
+
+
+def search(source, **filters):
+    """Every playable item of a media source. Pages can overlap during a scan, so doubles are dropped."""
+    found, page = {}, 0
+    while True:
+        r = api('POST', '/programs/search', {'query': {'query': ''}, 'limit': 100, 'page': page, 'mediaSourceId': source, **filters})['results']
+        found.update({p['uuid']: p for p in r})
+        if len(r) < 100:
+            return list(found.values())
+        page += 1
+
+
+def playable(items):
+    return [p for p in items if p.get('state', 'ok') == 'ok' and p.get('duration')]
+
+
+def sources():
+    return api('GET', '/media-sources')
+
+
+def jellyfin():
+    s = next((s for s in sources() if s['type'] in ('jellyfin', 'emby', 'plex')), None)
+    return s or stop('Tunarr has no Jellyfin source yet. Run the setup first.')
+
+
+def content(programs):
+    return [{'type': 'content', 'id': p['uuid'], 'duration': p['duration'], 'program': p} for p in programs]
+
+
+def save_list(kind, name, programs):
+    """Create or update a filler list or custom show; returns its id."""
+    old = next((x['id'] for x in api('GET', '/' + kind) if x['name'] == name), None)
+    items = content(programs)
+    if kind == 'custom-shows':
+        body = {'name': name, 'programs': [{k: x[k] for k in ('type', 'id', 'duration')} for x in items],
+                'syncMediaSourceId': None, 'syncMediaSourceType': None, 'syncExternalPlaylistId': None}  # Tunarr insists on these
+        if old:
+            body['enableSync'] = False
+    else:
+        body = {'name': name, 'programs': items}
+    if old:
+        api('PUT', f'/{kind}/{old}', body)
+        return old
+    return api('POST', '/' + kind, body)['id']
+
+
+def upload(path):
+    path = os.path.join(ROOT, os.path.expanduser(path))
+    if not os.path.isfile(path):
+        stop(f'Picture not found: {path}')
+    kind = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}.get(os.path.splitext(path)[1].lower())
+    if not kind:
+        stop(f'{path}: use a png, jpg or webp picture')
+    mark, name = uuid.uuid4().hex, uuid.uuid4().hex + os.path.splitext(path)[1].lower()
+    body = (f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: {kind}\r\n\r\n').encode()
+    body += open(path, 'rb').read() + f'\r\n--{mark}--\r\n'.encode()
+    return api('POST', '/upload/image', raw=body, headers={'Content-Type': 'multipart/form-data; boundary=' + mark})['fileUrl']
+
+
+def lan_address():
+    """This computer's address, so TVs can load the channel icon."""
+    if os.environ.get('TV_LAN_IP'):
+        return os.environ['TV_LAN_IP']
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(('192.0.2.1', 9))  # sends nothing; it only picks the network card
+        return s.getsockname()[0]
+
+
+# ---- clips
+
+def source_name(c):
+    return 'Channel ' + c['name']
+
+
+def find_clips(c):
+    """kind -> clips in Tunarr. Adds folders Tunarr does not know, and waits until it has read every file."""
+    wanted = {k: [f for f in folders(c, k) if clip_files(f)] for k in FILL + FIXED}
+    known = lambda: {l['name'].rstrip('/'): (s['id'], l['id']) for s in sources() if s['type'] == 'local' for l in s['libraries']}
+    have = known()
+    missing = sorted({f for fs in wanted.values() for f in fs if f not in have})
+    if missing:
+        name, taken = source_name(c), {s['name'] for s in sources()}
+        while name in taken:
+            name += ' +'
+        api('POST', '/media-sources', {'type': 'local', 'name': name, 'mediaType': 'other_videos', 'paths': missing, 'pathReplacements': []})
+        time.sleep(3)
+        have = known()
+    result = {}
+    for kind, fs in wanted.items():
+        result[kind] = [p for f in fs for p in read_folder(f, *have[f])]
+        if result[kind]:
+            print(f'  {kind}: {len(result[kind])} clips')
+    return result
+
+
+def read_folder(folder, source, library):
+    # Tunarr can say it is idle while a scan still runs, so watch the clip count instead,
+    # and ask again only after 45 quiet seconds.
+    want, last, scans, quiet = len(clip_files(folder)), -1, 0, 0
+    while True:
+        clips = playable(search(source, libraryId=library))
+        if len(clips) == want:
+            return clips
+        if len(clips) != last:
+            last, quiet = len(clips), quiet and time.time()
+        if time.time() - quiet > 45:
+            if scans == 3:
+                stop(f'Tunarr sees {last} of the {want} clips in {folder}. Try again later; a broken file can also cause this.')
+            api('POST', f'/media-sources/{source}/libraries/{library}/scan?forceScan=false')
+            scans, quiet = scans + 1, time.time()
+        time.sleep(2)
+
+
+def fill_lists(c, clips):
+    return {k: save_list('filler-lists', f'{c["name"]}: {k}', v) for k, v in clips.items() if v}
+
+
+def fill_mix(c, lists):
+    return [{'id': lists[k], 'weight': c['mix'][k], 'cooldownSeconds': 0} for k in FILL if k in lists and c['mix'][k] > 0]
+
+
+# ---- programmes
+
+def pick_shows(c):
+    """[(group, share, [(show, episodes)])]; shows without episodes are named and skipped."""
+    source = jellyfin()['id']
+    shows = {p['title'].casefold(): p for p in search(source) if p['type'] == 'show'}
+    out = []
+    for g in c['groups']:
+        found = []
+        for title in g.get('shows', []):
+            show = shows.get(title.casefold())
+            episodes = playable([e['program'] for e in api('GET', f'/programs/{show["uuid"]}/descendants') if e['type'] == 'content']) if show else []
+            if episodes:
+                found.append((show, episodes))
+            else:
+                print(f'  SKIPPED {title}: ' + ('no episodes yet' if show else 'not in the library'))
+        out.append((g.get('name', 'Shows'), g.get('share', 1), found))
+    return out
+
+
+def pick_movies(c):
+    rule = c.get('movies', {})
+    low = lambda key: {str(x).casefold() for x in rule.get(key, [])}
+    genres, without, include, exclude = low('genres'), low('without_genres'), low('include'), low('exclude')
+    first, last = (rule.get('years') or [0, 9999])
+    films = []
+    for p in playable(search(jellyfin()['id'])):
+        if p['type'] != 'movie':
+            continue
+        title, own = p['title'].casefold(), {g['name'].casefold() for g in p.get('genres') or []}
+        fits = (not genres or genres & own) and not without & own and first <= (p.get('year') or 0) <= last
+        if title not in exclude and (title in include or fits):
+            films.append(p)
+    return sorted(films, key=lambda p: p['title'])
+
+
+def mid_breaks(c, kind):
+    b = c['breaks']
+    n = b['per_program']
+    return {'breakRule': {'type': 'percentage', 'points': [round(100 * (i + 1) / (n + 1)) for i in range(n)]}, 'maxBreaks': n,
+            'minProgramDurationMs': int(b['only_over_minutes'] * MINUTE), 'breakDurationMs': int(b['minutes'] * MINUTE),
+            'programTypes': [kind], 'strategy': 'lazy'}
+
+
+def slot_filler(lists):
+    """Tunarr makes breaks inside a programme only when the slot has a "mid" list."""
+    around = lists.get('bumps')
+    inside = next((lists[k] for k in ('ads', 'promos', 'bumps') if k in lists), None)
+    out = [{'types': ['pre', 'post'], 'fillerListId': around, 'fillerOrder': 'uniform'}] if around else []
+    return out + ([{'types': ['mid'], 'fillerListId': inside, 'fillerOrder': 'uniform'}] if inside else [])
+
+
+def schedule(c, lists):
+    """(programme ids, slots)"""
+    b, every = c['breaks'], c['start_every_minutes']
+    filler = slot_filler(lists)
+    middle = b['per_program'] > 0 and b['minutes'] > 0 and any('mid' in f['types'] for f in filler)
+    if b['per_program'] > 0 and not middle:
+        print('  No ads, promos or bumps yet, so there are no breaks inside programmes.')
+    slot = lambda **kw: {'id': str(uuid.uuid4()), 'direction': 'asc', 'order': c['order'], 'filler': filler, **kw}
+    if c['kind'] == 'movies':
+        films = pick_movies(c)
+        if not films:
+            stop('No film fits. Look at "movies" in the settings, or scan the library in Tunarr.')
+        s = slot(type='custom-show', customShowId=save_list('custom-shows', c['name'] + ': films', films), weight=100, cooldownMs=0,
+                 durationSpec={'type': 'dynamic', 'programCount': 1})
+        if middle:
+            s['midRoll'] = mid_breaks(c, 'movie')
+        return [p['uuid'] for p in films], [s]
+    ids, slots = [], []
+    for group, share, shows in pick_shows(c):
+        # Bigger shows air more often, within limits; the group's share decides how often the group does
+        sizes = [min(max(len(e), 10), 60) for _, e in shows]
+        for (show, episodes), size in zip(shows, sizes):
+            average = sum(e['duration'] for e in episodes) / len(episodes) / MINUTE
+            count = max(1, min(4, int(every / (average * 1.2))))  # short episodes share a slot
+            s = slot(type='show', showId=show['uuid'], weight=max(1, round(share * 4 * size / sum(sizes))), cooldownMs=60 * MINUTE if len(shows) > 2 else 0,
+                     durationSpec={'type': 'dynamic', 'programCount': count})
+            if middle:
+                s['midRoll'] = mid_breaks(c, 'episode')
+            slots.append(s)
+            ids += [e['uuid'] for e in episodes]
+            print(f'  {group}: {show["title"]}, {len(episodes)} episodes of {average:.0f} min, {count} per slot')
+    if not slots:
+        stop('None of the shows has episodes in Tunarr. Scan the library there, or look at the names.')
+    return ids, slots
+
+
+# ---- breaks with a fixed order
+
+def lay_out(lineup, clips, lists):
+    """Give every break the same order: break-out, tonight, filler, break-in. Programmes keep their times."""
+    shown = lambda x: x is not None and x['type'] in ('content', 'custom')
+    def bump(kind, place):
+        p = clips[kind][0]
+        return [{'type': 'filler', 'id': p['uuid'], 'duration': p['duration'], 'fillerListId': lists[kind], 'fillerType': place}]
+    total = lambda items: sum(x['duration'] for x in items)
+    out, i, count = [], 0, 0
+    while i < len(lineup):
+        if shown(lineup[i]):
+            out.append(lineup[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lineup) and not shown(lineup[j]):
+            j += 1
+        gap, before, after = total(lineup[i:j]), lineup[i - 1] if i else None, lineup[j] if j < len(lineup) else None
+        inside = shown(before) and shown(after) and before['id'] == after['id'] and after.get('startOffsetMs', 0) > 0
+        head = [b for k in ('break-out', 'tonight') if before and clips.get(k) for b in bump(k, 'mid' if inside else 'post')]
+        tail = bump('break-in', 'mid' if inside else 'pre') if after and clips.get('break-in') else []
+        while head + tail and total(head + tail) > gap:  # a very short gap: leave out what does not fit
+            (head or tail).pop()
+        rest = gap - total(head + tail)
+        flex = next((x for x in lineup[i:j] if x['type'] == 'flex'), {'type': 'flex'})
+        out += head + ([{**flex, 'duration': rest}] if rest else []) + tail
+        i, count = j, count + 1
+    if total(out) != total(lineup) or [x for x in out if shown(x)] != [x for x in lineup if shown(x)]:
+        stop('The breaks could not be laid out without moving programmes; nothing changed.')  # should never happen
+    return out, count
+
+
+def arrange_breaks(channel, clips, lists):
+    if not any(clips.get(k) for k in FIXED):
+        return
+    lineup, count = lay_out(api('GET', f'/channels/{channel}/programming')['lineup'], clips, lists)
+    api('POST', f'/channels/{channel}/programming', {'type': 'manual', 'append': False, 'lineup': lineup})
+    print(f'  {count} breaks laid out')
+
+
+# ---- commands
+
+def find_channel(c):
+    ch = next((x for x in api('GET', '/channels') if x['number'] == c['number']), None)
+    if ch and ch['name'] != c['name']:
+        stop(f'Channel {c["number"]} is already "{ch["name"]}". Choose another number; nothing changed.')
+    return api('GET', '/channels/' + ch['id']) if ch else None
+
+
+def language_profile(c):
+    """Audio and subtitle languages, first choice first."""
+    if not c.get('audio') and not c.get('subtitles'):
+        return None
+    name = 'Channel ' + c['name']
+    subs = {'type': 'by_language', 'languages': c['subtitles'], 'filterType': 'any', 'allowImageBased': bool(c.get('picture_subtitles')),
+            'allowExternal': True, 'preferTextBased': True} if c.get('subtitles') else {'type': 'disable'}
+    rule = {'name': name, 'rules': [{'label': name, 'condition': 'true', 'subtitleAction': subs,
+                                     'audioAction': {'type': 'by_language', 'languages': c.get('audio') or ['eng']}}]}
+    find = lambda: next((p['uuid'] for p in api('GET', '/stream-selection-profiles') if p['name'] == name), None)
+    old = find()
+    api('PUT' if old else 'POST', '/stream-selection-profiles' + (f'/{old}' if old else ''), rule)
+    return old or find()
+
+
+def build(c):
+    old = find_channel(c)  # first, so a taken number changes nothing
+    profiles = api('GET', '/transcode_configs')
+    profile = next((p for p in profiles if p['name'] == c.get('encoding')), None)
+    if c.get('encoding') and not profile:
+        stop(f'No encoding profile "{c["encoding"]}" in Tunarr. There are: {", ".join(p["name"] for p in profiles)}')
+    print(c['name'])
+    clips = find_clips(c)
+    lists = fill_lists(c, clips)
+    ids, slots = schedule(c, lists)
+    every = int(c['start_every_minutes'] * MINUTE)
+    now = int(time.time() * 1000)
+    ch = old or {'id': str(uuid.uuid4()), 'number': c['number'], 'name': c['name'], 'groupTitle': 'Babylon', 'duration': 0, 'startTime': now - now % every,
+                 'stealth': False, 'disableFillerOverlay': True, 'guideMinimumDuration': 30000, 'streamMode': 'hls', 'fillerRepeatCooldown': 1800,
+                 'transcodeConfigId': profiles[0]['id'], 'icon': {'path': '', 'width': 0, 'duration': 0, 'position': 'bottom-right'}, 'offline': {'mode': 'pic'}}
+    ch.update(guideFlexTitle=c['break_title'], subtitlesEnabled=bool(c.get('subtitles')), fillerCollections=fill_mix(c, lists))
+    if profile:
+        ch['transcodeConfigId'] = profile['id']
+    if c.get('icon') or c.get('logo'):
+        url = upload(c.get('icon') or c['logo'])
+        ch['icon'] = {'path': re.sub(r'//(localhost|127\.0\.0\.1)', '//' + lan_address(), url), 'width': 0, 'duration': 0, 'position': 'bottom-right'}
+    if c.get('logo'):
+        ch['watermark'] = {'url': upload(c['logo']), 'enabled': True, 'position': c.get('logo_position', 'bottom-right'), 'width': c.get('logo_width', 10),
+                           'verticalMargin': 5, 'horizontalMargin': 4, 'duration': 0, 'fixedSize': False, 'animated': False, 'opacity': c.get('logo_opacity', 60)}
+    if c.get('standby'):
+        ch['offline'] = {'mode': 'pic', 'picture': upload(c['standby'])}
+    languages = language_profile(c)
+    if languages:
+        ch['streamSelectionProfileId'] = languages
+    if old:
+        api('PUT', '/channels/' + ch['id'], ch)
+    else:
+        ch = api('POST', '/channels', {'type': 'new', 'channel': ch}) or ch
+    api('POST', f'/channels/{ch["id"]}/programming', {'type': 'random', 'programs': ids, 'schedule': {
+        'type': 'random', 'flexPreference': 'end' if c['kind'] == 'movies' else 'distribute', 'maxDays': 30, 'padMs': every, 'padStyle': 'slot', 'slots': slots,
+        'timeZoneOffset': 0, 'randomDistribution': 'weighted' if len(slots) > 1 else 'uniform'}})
+    arrange_breaks(ch['id'], clips, lists)
+    api('POST', '/xmltv/refresh')
+    print(f'Channel {c["number"]} {c["name"]} is ready: {TUNARR}/web/channels/{ch["id"]}/watch')
+
+
+def refresh_clips(c):
+    ch = find_channel(c) or stop(f'{c["name"]} is not in Tunarr yet. Build it first.')
+    print(c['name'])
+    clips = find_clips(c)
+    lists = fill_lists(c, clips)
+    ch['fillerCollections'] = fill_mix(c, lists)
+    api('PUT', '/channels/' + ch['id'], ch)
+    arrange_breaks(ch['id'], clips, lists)
+    api('POST', '/xmltv/refresh')
+
+
+def preview(c):
+    print(f'{c["number"]} {c["name"]} ({c["kind"]})')
+    if c['kind'] == 'movies':
+        films = pick_movies(c)
+        for p in films:
+            print(f'  {p["title"]} ({p.get("year")}), {p["duration"] / MINUTE:.0f} min, {", ".join(g["name"] for g in p.get("genres") or [])}')
+        print(f'{len(films)} films')
+    else:
+        groups = pick_shows(c)
+        total = sum(share for _, share, shows in groups if shows) or 1
+        for group, share, shows in groups:
+            print(f'  {group}: ' + (f'{100 * share / total:.0f}% of the time' if shows else 'nothing to show'))
+            for show, episodes in shows:
+                print(f'    {show["title"]}, {len(episodes)} episodes')
+    for kind in FILL + FIXED:
+        n = sum(len(clip_files(f)) for f in folders(c, kind))
+        print(f'  {kind}: {n or "no"} clips in {", ".join(folders(c, kind))}')
+
+
+def remove(c):
+    ch = find_channel(c)
+    if ch:
+        api('DELETE', '/channels/' + ch['id'])
+    for kind, names_ in (('filler-lists', {f'{c["name"]}: {k}' for k in FILL + FIXED}), ('custom-shows', {c['name'] + ': films'})):
+        for x in api('GET', '/' + kind):
+            if x['name'] in names_:
+                api('DELETE', f'/{kind}/{x["id"]}')
+    for p in api('GET', '/stream-selection-profiles'):
+        if p['name'] == 'Channel ' + c['name']:
+            api('DELETE', '/stream-selection-profiles/' + p['uuid'])
+    for s in sources():
+        if s['type'] == 'local' and s['name'].rstrip(' +') == source_name(c):
+            api('DELETE', '/media-sources/' + s['id'])
+    api('POST', '/xmltv/refresh')
+    print(f'{c["name"]} is out of Tunarr. Its settings file and clips are still here.')
+
+
+def new(name, kind='shows', number=None):
+    path = f'{CHANNELS}/{name}.json'
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
+        stop('Use small letters, digits and dashes, for example saturday-cartoons')
+    if os.path.exists(path):
+        stop(f'{path} already exists')
+    if kind not in ('shows', 'movies'):
+        stop('The kind is shows or movies')
+    c = json.load(open(f'{ROOT}/channels/examples/{"cartoons" if kind == "shows" else "movie-night"}.json'))
+    taken = {x['number'] for x in api('GET', '/channels')} | {json.load(open(f'{CHANNELS}/{n}.json')).get('number') for n in names()}
+    c.update(name=name.replace('-', ' ').title(), number=int(number) if number else next(n for n in range(1, 9999) if n not in taken))
+    os.makedirs(CHANNELS, exist_ok=True)
+    with open(path, 'x') as f:
+        json.dump(c, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    make_folders(name)
+    print(f'Made {path}. Change the {kind} in it, then run: channel.py preview {name}')
+
+
+def make_folders(slug):
+    for kind in FILL + FIXED:
+        os.makedirs(own_folder({'slug': slug}, kind), exist_ok=True)
+
+
+def library(as_json):
+    items = search(jellyfin()['id'])
+    out = {'shows': sorted({p['title'] for p in items if p['type'] == 'show'}, key=str.casefold),
+           'genres': sorted({g['name'] for p in items if p['type'] == 'movie' for g in p.get('genres') or []}),
+           'movies': sum(p['type'] == 'movie' for p in items),
+           'encodings': [p['name'] for p in api('GET', '/transcode_configs')],
+           'numbers': {x['number']: x['name'] for x in api('GET', '/channels')}}
+    if as_json:
+        return print(json.dumps(out, ensure_ascii=False))
+    print('Shows: ' + ', '.join(out['shows']))
+    print(f'{out["movies"]} films, with the genres: ' + ', '.join(out['genres']))
+    print('Encoding profiles: ' + ', '.join(out['encodings']))
+
+
+def list_channels():
+    on = {x['number']: x['name'] for x in api('GET', '/channels')}
+    for n in names():
+        c = load(n)
+        print(f'{n}: {c["number"]} {c["name"]}, ' + ('on air' if on.get(c['number']) == c['name'] else 'not in Tunarr'))
+    if not names():
+        print('No channels yet. Make one: channel.py new NAME')
+
+
+# ---- cards, drawn with ffmpeg
+
+def font_file(c):
+    given = c['cards']['font']
+    path = os.path.join(ROOT, os.path.expanduser(given)) if given else subprocess.run(
+        ['fc-match', '-f', '%{file}', 'sans:bold'], capture_output=True, text=True).stdout
+    return path if path and os.path.isfile(path) else stop(f'Font not found: {path or "install fontconfig, or set cards.font"}')
+
+
+def draw(c, kind, seconds, lines):
+    """One clip of fixed length. lines: (text, size, x, y, second it appears). The same length every time,
+    so replacing a clip needs no new scan in Tunarr."""
+    look, out = c['cards'], f'{own_folder(c, kind)}/{kind}.mp4'
+    colors = look['colors']
+    if not all(re.fullmatch(r'#[0-9a-fA-F]{6}', x) for x in [*colors, look['text_color']]) or len(colors) != 2:
+        stop('"cards": colors needs two colours like #12305c, and text_color one')
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='babylon-') as tmp:
+        shutil.copy(font_file(c), tmp + '/font')
+        chain = 'scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,fps=30,format=yuv420p'
+        for i, (text, size, x, y, at) in enumerate(lines):
+            open(f'{tmp}/{i}', 'w').write(text)  # a file, so no character needs escaping
+            chain += (f",drawtext=fontfile=font:textfile={i}:expansion=none:fontsize={size}:fontcolor={look['text_color']}:x={x}:y={y}"
+                      f":shadowcolor=black@0.5:shadowx=3:shadowy=3:alpha='clip((t-{at})/0.5,0,1)'")
+        chain += f",fade=t=in:d=0.4,fade=t=out:st={seconds - 0.4}:d=0.4"
+        file = lambda key: os.path.join(ROOT, os.path.expanduser(look[key]))
+        for key in ('background', 'music'):
+            if look[key] and not os.path.isfile(file(key)):
+                stop(f'"cards": {key} not found: {file(key)}')
+        if not look['background']:
+            picture = ['-f', 'lavfi', '-i', f'gradients=s=1920x1080:r=30:c0={colors[0]}:c1={colors[1]}:x0=0:y0=0:x1=1920:y1=1080:speed=0.01']
+        elif look['background'].lower().endswith(('.png', '.jpg', '.jpeg', '.webp')):
+            picture = ['-loop', '1', '-framerate', '30', '-i', file('background')]
+        else:
+            picture = ['-stream_loop', '-1', '-i', file('background')]
+        sound = ['-stream_loop', '-1', '-i', file('music')] if look['music'] else ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
+        part = f'{out}.part'
+        r = subprocess.run(['ffmpeg', '-v', 'error', '-y', *picture, *sound, '-map', '0:v', '-map', '1:a', '-vf', chain,
+                            '-af', f'afade=t=in:d=0.3,afade=t=out:st={seconds - 0.8}:d=0.8', '-t', str(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
+                            '-threads', '2', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', part],
+                           cwd=tmp, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            if os.path.exists(part):
+                os.remove(part)
+            stop('ffmpeg could not draw the card: ' + r.stderr[-600:])
+        os.replace(part, out)
+    print(f'  {out}')
+
+
+def own_cards(c, kind):
+    """May this script draw this kind? Not when the settings point elsewhere, or when there are other clips."""
+    if c['clips'].get(kind) is not None:
+        return False
+    return not [f for f in clip_files(own_folder(c, kind)) if f != kind + '.mp4']
+
+
+def cards(c):
+    print(c['name'])
+    middle = '(w-text_w)/2', '(h-text_h)/2'
+    for kind, key, seconds in (('break-out', 'break_out', 5), ('break-in', 'break_in', 4)):
+        if own_cards(c, kind):
+            draw(c, kind, seconds, [(c['cards'][key], 120, *middle, 0.4), (c['name'], 52, '(w-text_w)/2', 'h*0.80', 0.8)])
+        else:
+            print(f'  {kind}: you have your own clips, so none is drawn')
+    tonight(c)
+
+
+def tonight_programmes(c, guide, now):
+    """[(time, title)] for this evening. After midnight it is still the same evening."""
+    look, root = c['cards'], ET.fromstring(guide)
+    cid = next((x.get('id') for x in root.iter('channel') if x.findtext('display-name') == f'{c["number"]} {c["name"]}'), None)
+    evening = (now - dt.timedelta(hours=max(0, look['tonight_from'] + look['tonight_hours'] - 24))).replace(hour=look['tonight_from'], minute=0, second=0, microsecond=0)
+    end, out = evening + dt.timedelta(hours=look['tonight_hours']), []
+    for p in root.iter('programme'):
+        start = dt.datetime.strptime(p.get('start'), '%Y%m%d%H%M%S %z').astimezone(now.tzinfo)
+        title = p.findtext('title') or ''
+        if p.get('channel') == cid and evening <= start < end and title not in (c['break_title'], c['name']):
+            out.append((start, title))
+    return sorted(out)[:look['tonight_items']]
+
+
+def tonight(c):
+    if not own_cards(c, 'tonight'):
+        return print(f'  {c["name"]}: tonight uses your own clips, so none is drawn')
+    guide = urllib.request.urlopen(API + '/xmltv.xml', timeout=60).read()
+    items = tonight_programmes(c, guide, dt.datetime.now().astimezone())
+    if not items:
+        return print(f'  {c["name"]}: the guide has nothing for tonight yet, so no card is drawn')
+    short = lambda t: t if len(t) <= 42 else t[:41].rstrip() + '…'
+    lines = [(c['cards']['tonight'], 110, 160, 150, 0.4)]
+    for i, (start, title) in enumerate(items):
+        y, at = 380 + i * min(130, 560 // len(items)), 0.9 + i * 0.3
+        lines += [(start.strftime(c['cards']['time_format']), 64, 160, y, at), (short(title), 64, 440, y, at)]
+        print(f'  {start:%H:%M} {title}')
+    draw(c, 'tonight', 10, lines)
+
+
+def main(args):
+    if not args or args[0] in ('-h', '--help', 'help'):
+        return print(__doc__)
+    command, rest = args[0], args[1:]
+    if command == 'list':
+        return list_channels()
+    if command == 'library':
+        return library('--json' in rest)
+    if command == 'new' and 1 <= len(rest) <= 3:
+        return new(*rest)
+    commands = {'preview': preview, 'build': build, 'clips': refresh_clips, 'cards': cards, 'tonight': tonight, 'remove': remove}
+    if command not in commands or len(rest) != 1:
+        stop('Usage:\n' + __doc__.split('\n\n')[1])
+    if rest == ['all'] and command == 'tonight':
+        failed = []
+        for n in names():  # one failure does not stop the others
+            try:
+                tonight(load(n))
+            except SystemExit as e:
+                print(e, file=sys.stderr)
+                failed.append(n)
+        return stop('Failed: ' + ', '.join(failed)) if failed else None
+    commands[command](load(rest[0]))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

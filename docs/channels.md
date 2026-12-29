@@ -1,0 +1,123 @@
+# Channels
+
+A channel is one file: `channels/NAME.json`. The app's **Channels** page edits it, and `scripts/channel.py` turns it into a Tunarr channel. Both use the same file, so you can switch between them.
+
+## Commands
+
+    scripts/channel.py library                    # shows, genres and encoding profiles you can use
+    scripts/channel.py new saturday-cartoons      # or: new movie-night movies 12
+    scripts/channel.py preview saturday-cartoons  # changes nothing
+    scripts/channel.py build saturday-cartoons    # makes the channel, or a new schedule
+    scripts/channel.py cards saturday-cartoons    # draws the break and tonight cards
+    scripts/channel.py clips saturday-cartoons    # new clips; every programme keeps its time
+    scripts/channel.py tonight all                # what the nightly timer runs
+    scripts/channel.py remove saturday-cartoons   # out of Tunarr; your files stay
+
+**Build** makes a new schedule and replaces changes made in Tunarr's schedule editor. **Clips** does not move programmes. Build again when the library has new shows or films, or the 30 days are nearly over.
+
+## A channel with shows
+
+    {
+      "name": "Saturday Cartoons",
+      "number": 10,
+      "kind": "shows",
+      "groups": [
+        { "name": "Comedy", "share": 70, "shows": ["First Show", "Second Show"] },
+        { "name": "Adventure", "share": 30, "shows": ["Third Show"] }
+      ],
+      "order": "shuffle",
+      "start_every_minutes": 30
+    }
+
+- `share` is a group's part of the airtime. 70 and 30 is the same as 7 and 3. Inside a group, shows with more episodes air more often.
+- `order`: `shuffle` for random episodes, `next` for the order of the show.
+- `start_every_minutes`: programmes start on these times. Short episodes share a slot: two of 11 minutes fill a half hour.
+- Names are as in Jellyfin; capitals do not matter. Shows without episodes are skipped, and the output says so.
+
+## A channel with films
+
+    {
+      "name": "Movie Night",
+      "number": 11,
+      "kind": "movies",
+      "movies": {
+        "genres": ["Comedy", "Family"],
+        "without_genres": ["Horror"],
+        "years": [1980, 2026],
+        "include": ["A Film That Must Be There"],
+        "exclude": ["A Film That Must Not"]
+      },
+      "start_every_minutes": 10
+    }
+
+A film needs one of `genres` (an empty list means all), none of `without_genres`, and a year in the range. `include` goes past those rules, and `exclude` past everything.
+
+## Breaks
+
+    "breaks": { "per_program": 2, "minutes": 2.5, "only_over_minutes": 15 },
+    "mix": { "ads": 60, "promos": 20, "bumps": 20 }
+
+`per_program` is the number of breaks inside a programme; 0 for none. They need at least one ad, promo or bump. The time between two programmes is always filled too. `mix` is how often each kind is chosen.
+
+Every break has this order. Parts without clips are left out, and so are parts that do not fit in a short gap:
+
+| Part | Folder | What it is |
+|---|---|---|
+| 1 | `break-out` | "Back in a moment" |
+| 2 | `tonight` | What is on tonight |
+| 3 | `ads`, `promos`, `bumps` | Filler, until the time is up |
+| 4 | `break-in` | "We're back" |
+
+## Clips
+
+Put `.mp4` files in `/srv/media/channels/NAME/KIND/`. H.264 video with AAC sound works best. Use one clip for each of `break-out`, `tonight` and `break-in`: only the first is shown.
+
+Channels can share folders:
+
+    "clips": { "ads": ["/srv/media/commercials/2000s", "/srv/media/commercials/2010s"] }
+
+The folders must be inside `/srv/media`, because Tunarr sees nothing else.
+
+### Old commercials
+Under **Tasks > Commercials**, the app can download American TV commercials from the Internet Archive, trim them and remove doubles. You look at contact sheets in `commercials/sheets` and approve them. They end up in `/srv/media/commercials/2000s` and `2010s`; use those folders as above. Check that you may use them where you live.
+
+## Cards
+
+    "cards": {
+      "break_out": "Back in 2 minutes",
+      "break_in": "We're back",
+      "tonight": "Tonight",
+      "colors": ["#12305c", "#0b1220"],
+      "text_color": "#ffffff",
+      "background": "",
+      "music": "",
+      "font": "",
+      "tonight_from": 19, "tonight_hours": 8, "tonight_items": 4,
+      "time_format": "%H:%M"
+    }
+
+**Draw cards** makes three clips: 5 seconds for `break-out`, 4 for `break-in`, 10 for `tonight`. Without a `background` they have two colours that slowly move. A background can be a picture or a video, which is repeated when it is too short. `music` and `font` are files as well. Paths start at the project folder, or with `/`.
+
+`tonight` reads the guide and lists the first programmes from `tonight_from` on. The timer *Nightly "tonight" cards* draws it again every day. Its length never changes, so Tunarr needs no scan. Write 12-hour times with `"time_format": "%I:%M %p"`.
+
+**Your own cards** are always better: put your own clip in the folder, delete the drawn one, and it is left alone from then on.
+
+## Look and sound
+
+| Setting | Meaning |
+|---|---|
+| `logo` | A png shown in the corner. Also the icon, unless `icon` is given |
+| `logo_position` | `top-left`, `top-right`, `bottom-left`, `bottom-right` |
+| `logo_width`, `logo_opacity` | In percent. Default 10 and 60 |
+| `standby` | A picture for when nothing is on |
+| `break_title` | What the guide says during a long break. Default "Break" |
+| `encoding` | The name of an encoding profile in Tunarr |
+| `audio` | Languages, first choice first: `["jpn", "eng"]` (three letters) |
+| `subtitles` | The same for subtitles. Without it there are none |
+| `picture_subtitles` | `true` also allows subtitles that are pictures. Some 10-bit films then fail in Tunarr |
+
+## Tips
+- Watch the first evening with **Logs** open on Tunarr.
+- Each channel that someone watches is one video to encode. Tunarr also keeps going for a moment after the last viewer leaves.
+- 4K HDR films are heavy to convert. A graphics card with 4 GB of memory can run out with more than one. A 1080p version avoids it.
+- Channel numbers must be free. The builder never changes a channel that has another name.
