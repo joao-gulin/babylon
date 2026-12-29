@@ -5,14 +5,17 @@
                                                          --not-for: nothing for films and shows that only have sound in these languages
   subtitles.py list                                      how many are missing, and which come first; changes nothing
   subtitles.py try [N]                                   which subtitle the next N titles would get; downloads nothing
+  subtitles.py time [N]                                  put the next N that Babylon got earlier in time with the video; --try changes nothing
   subtitles.py get [N]                                   get them for the next N titles, or for all; stops when the plugin gives no more today
 
 For the app: status; connect with {"username", "password", "languages", "not_for"} as JSON on the input; check; disconnect.
 connect asks OpenSubtitles.com whether it accepts the login, installs the plugin when it is not there, and turns the timer on.
 
 What is on a channel soonest comes first. Each subtitle becomes a small file beside the video, so channels can show it without reading the whole film.
-Files that were there already are never replaced. The plugin reads a part of each video to find the exact match, so this goes one by one with pauses."""
+Files that were there already are never replaced. The plugin reads a part of each video to find the exact match, so this goes one by one with pauses.
+A subtitle made for another release is put in time with the one inside the video, when there is one (timing.py). That reads an episode whole, and five minutes of a film."""
 import fcntl, json, math, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import timing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CONFIG = f'{ROOT}/config/subtitles.json'
@@ -27,6 +30,7 @@ CODES = {'pt': 'por', 'en': 'eng', 'es': 'spa', 'fr': 'fra', 'de': 'deu', 'it': 
 OLD_CODES = {'pob': 'por', 'fre': 'fra', 'ger': 'deu', 'dut': 'nld', 'cze': 'ces', 'rum': 'ron', 'gre': 'ell', 'chi': 'zho'}
 AGAIN = 14 * 86400  # a title without a subtitle, or with a second choice, is looked up again after this
 PAUSE = 8
+OLDER = 30  # so many that were there already are put in time in each run
 KINDS = {'disc': r'blu-?ray|bdrip|brrip|bdremux|remux|\bbd\b', 'web': r'web-?dl|web-?rip|\bweb\b|amzn|\bnf\b|hmax|dsnp', 'tv': r'hdtv|pdtv|dsr', 'dvd': r'dvd'}
 CUTS = r"extended|director'?s|unrated|theatrical|final[ .]cut|remastered"
 
@@ -183,28 +187,108 @@ def number(i):
     return re.sub(r'-([a-z]{2})-[A-Za-z]{2}-(\d+)$', r'-\1-\2', i)
 
 
+def tracks(item):
+    """The subtitles inside the video, and how much of it they are from"""
+    if not any(s['Type'] == 'Subtitle' and not s.get('IsExternal') and not s.get('IsForced') for s in item['MediaStreams']):
+        return [], 1
+    minutes = (item.get('RunTimeTicks') or 0) / 6e8
+    if minutes < 70:
+        return timing.inside(item['Path']), 1
+    windows = timing.pieces(minutes)
+    return timing.inside(item['Path'], windows), sum(n for _, n in windows) / minutes / 60
+
+
+def write(path, t):
+    with open(path + '.new', 'w', encoding='utf-8') as f:
+        f.write(t)
+    os.replace(path + '.new', path)
+
+
+def candidates(item, code):
+    """The best ones there are, as (what the plugin says of it, text)"""
+    for r in search(item, code)[:3]:
+        try:
+            t = text(ask('/Providers/Subtitles/Subtitles/' + urllib.parse.quote(number(r['Id']), safe=''), raw=True))
+        except urllib.error.HTTPError as e:
+            raise NoMore(f'the plugin gave no file ({e.code})')
+        wrong = fits(t, (item.get('RunTimeTicks') or 0) / 6e8, item['Type'])
+        if wrong:
+            print(f'  Not "{r["Name"][:60]}": {wrong}', flush=True)
+        else:
+            yield r, t
+
+
 def one(item, c):
-    """Gets the best subtitle there is. Returns its language, or None."""
-    path, had = item['Path'], rank(item, c)
+    """Gets the best subtitle there is. Returns its language and what was done to its times, or None twice."""
+    path, had, inside = item['Path'], rank(item, c), None
     for code in c['languages'][:had]:
-        for r in search(item, code)[:3]:
+        first = None
+        found = candidates(item, code)
+        while True:
             try:
-                t = text(ask('/Providers/Subtitles/Subtitles/' + urllib.parse.quote(number(r['Id']), safe=''), raw=True))
-            except urllib.error.HTTPError as e:
-                raise NoMore(f'the plugin gave no file ({e.code})')
-            wrong = fits(t, (item.get('RunTimeTicks') or 0) / 6e8, item['Type'])
-            if wrong:
-                print(f'  Not "{r["Name"][:60]}": {wrong}', flush=True)
-                continue
+                r, t = next(found)
+            except StopIteration:
+                break
+            except (NoMore, OSError):
+                if first:
+                    break  # better the one that is here than none
+                raise
             target, mine = beside(path, code), c['done'].get(path, {}).get('language')
             if os.path.exists(target) and not (mine and beside(path, mine) == target):
-                return None  # somebody else's file
-            with open(target + '.new', 'w', encoding='utf-8') as f:
-                f.write(t)
-            os.replace(target + '.new', target)
-            print(f'{title(item)}: {code}{", made for this file" if r.get("IsHashMatch") else ""}', flush=True)
-            return code
-    return None
+                return None, None  # somebody else's file
+            if inside is None:
+                try:
+                    inside = tracks(item)
+                except OSError as e:
+                    print(f'  Its times are not checked: {e}', flush=True)
+                    inside = None, 1
+            timed = timing.in_time(t, *inside) if inside[0] else None
+            first = first or (r, t, unsure(inside))
+            if timed or not inside[0]:
+                first = (r, *timed) if timed else first
+                break
+        if first:
+            r, t, said = first
+            write(target, t)
+            print(f'{title(item)}: {code}{", made for this file" if r.get("IsHashMatch") else ""}, {said}', flush=True)
+            return code, said
+    return None, None
+
+
+def unsure(inside):
+    return 'does not fit, so its times stay' if inside[0] else 'the video could not be read' if inside[0] is None else 'nothing inside to compare with'
+
+
+def put_in_time(items, when, c, count, trying=False):
+    """Those that Babylon got before it looked at the times"""
+    def ours(i):
+        d = c['done'].get(i.get('Path'), {})
+        return beside(i['Path'], d['language']) if d.get('language') and 'timed' not in d else None
+
+    def theirs(i):  # changed by somebody since
+        return os.path.getmtime(ours(i)) > c['done'][i['Path']]['time'] + 600
+    left = sorted((i for i in items if i.get('MediaStreams') and ours(i) and os.path.exists(ours(i)) and not theirs(i)), key=lambda i: when.get(i['Id'].replace('-', ''), math.inf))
+    for item in left[:count]:
+        path, inside = ours(item), (None, 1)
+        try:
+            inside = tracks(item)
+            said = unsure(inside)
+            with open(path, encoding='utf-8') as f:
+                old = f.read()
+            new = timing.in_time(old, *inside)
+            if new:
+                said = new[1]
+                if new[0] != old and not trying:
+                    write(path, new[0])
+        except (OSError, ValueError) as e:
+            said = f'could not be read: {e}'  # not again each hour
+        print(f'{title(item)}: {said}', flush=True)
+        if not trying:
+            c['done'][item['Path']]['timed'] = said
+            keep(DONE, c['done'])
+        if inside[0]:
+            time.sleep(PAUSE)
+    return max(len(left) - count, 0)
 
 
 def alone():
@@ -228,13 +312,14 @@ def tell_tunarr():
 def get(count):
     lock = alone()  # noqa: F841, open until the end
     c = settings()
-    left = missing(c)[1][:count]
+    items, left, when = missing(c)
+    left = left[:count]
     new, none, failed, told = 0, 0, 0, True
     for n, item in enumerate(left):
         if n:
             time.sleep(PAUSE)
         try:
-            code = one(item, c)
+            code, said = one(item, c)
             failed = 0
         except (NoMore, OSError) as e:
             failed += 1
@@ -244,7 +329,7 @@ def get(count):
                 break
             continue
         old = c['done'].get(item['Path'], {})
-        c['done'][item['Path']] = {'language': code or old.get('language'), 'time': int(time.time())}
+        c['done'][item['Path']] = {**old, 'time': int(time.time())} if not code else {'language': code, 'time': int(time.time()), 'timed': said}
         keep(DONE, c['done'])
         if code:
             new += 1
@@ -262,6 +347,7 @@ def get(count):
     print(f'{new} new subtitles, {none} titles without one')
     if not told:
         tell_tunarr()
+    put_in_time(items, when, c, OLDER)
 
 
 def choose(langs, no):
@@ -391,6 +477,12 @@ def main(args):
         for i in left[:10]:
             t = when.get(i['Id'].replace('-', ''))
             print(f'  {time.strftime("%a %d %b %H:%M", time.localtime(t / 1000)) if t else "not planned":18} {title(i)}')
+    elif args[:1] == ['time'] and all(a.isdigit() or a == '--try' for a in args[1:]):
+        lock = '--try' in args or alone()  # noqa: F841, open until the end
+        c = settings()
+        items, _, when = missing(c)
+        count = next((int(a) for a in args[1:] if a.isdigit()), OLDER)
+        print(f'{put_in_time(items, when, c, count, "--try" in args)} left to look at')
     elif args[:1] in (['try'], ['get']) and len(args) < 3 and all(a.isdigit() for a in args[1:]):
         if args[0] == 'get':
             return get(int(args[1]) if args[1:] else None)
