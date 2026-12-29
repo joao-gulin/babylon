@@ -22,7 +22,7 @@ function drawGuide(list, from) {
     const x = el('button', { className: 'show' + (on ? ' on' : ''), title: `${p.title}, ${clock(p.start)} to ${clock(p.stop)}`, onclick: () => openProgram(c, p) }, el('b', { textContent: p.title }), el('small', { textContent: [clock(p.start), p.part].filter(Boolean).join(' · ') }));
     x.style.left = a + '%'; x.style.width = `calc(${b - a}% - 3px)`; x.dataset.key = c.id + p.start; return x;
   }), ...line())));
-  refill($('#guide'), ...(lanes.length ? [el('div', { className: 'lane' }, el('div', { className: 'station' }, day), times), ...lanes] : [el('p', { className: 'empty', textContent: 'Tunarr has no channels yet. Create one below.' })]));
+  refill($('#guide'), ...(lanes.length ? [el('div', { className: 'lane' }, el('div', { className: 'station' }, day), times), ...lanes] : [el('p', { className: 'empty', textContent: 'Tunarr has no channels yet. Press New channel to make one.' })]));
 }
 function watch(c) { return attempt('watch', () => invoke('watch_channel', { id: c.id, name: c.name })); }
 function station(c) {

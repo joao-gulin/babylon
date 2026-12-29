@@ -40,17 +40,28 @@ function drawChannels(list) {
     return el('div', { className: 'card' }, el('h3', { textContent: `${c.number}  ${c.name}` }), el('p', { textContent: 'Made outside Babylon. Editing it writes a settings file from what Tunarr has now. The channel itself changes only when you apply or rebuild.' }),
       el('span', { className: 'dot good', textContent: 'On air' }), el('div', { className: 'row' }, adopt));
   }));
-  refill($('#channellist'), ...(cards.length ? cards : [el('p', { className: 'empty', textContent: 'No channels yet. Create the first one below.' })]));
+  refill($('#channellist'), ...(cards.length ? cards : [el('p', { className: 'empty', textContent: 'No channels yet. A channel plays your films or shows all day, like television. ' }, el('p', {}, el('button', { className: 'primary', textContent: 'New channel', onclick: () => openNewChannel() })))]));
 }
 $('#newchannel').onsubmit = async e => {
-  e.preventDefault(); const f = e.target, name = f.elements.name.value, kind = f.elements.kind.value;
-  if (!await runTask(channelTask('new'), { name, kind })) return;
+  e.preventDefault(); const f = e.target, title = f.elements.name.value.trim(), kind = f.elements.kind.value, problem = f.querySelector('.problem');
+  // The file gets a simple name; the channel keeps the one that was typed
+  const name = title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!name) { problem.textContent = 'Use at least one letter or digit.'; return; }
+  if ((await invoke('channels').catch(() => [])).some(c => c.id === name)) { problem.textContent = 'You already have a channel with this name.'; return; }
+  $('#newdialog').close(); if (!await runTask(channelTask('new'), { name, kind })) return;
   $('#output').close(); f.reset();
   const made = (await invoke('channels')).find(c => c.id === name);
-  if (made?.settings) { if (kind === 'shows') made.settings.groups = [{ name: 'Shows', share: 100, shows: [] }]; editChannel(name, made.settings); }
+  if (made?.settings) { made.settings.name = title; if (kind === 'shows') made.settings.groups = [{ name: 'Shows', share: 100, shows: [] }]; editChannel(name, made.settings); }
 };
 
+function openNewChannel() { const d = $('#newdialog'); d.querySelector('.problem').textContent = ''; d.showModal(); d.querySelector('input').focus(); }
+$('#channelopen').onclick = openNewChannel; $('#newcancel').onclick = () => $('#newdialog').close();
+
 // ---- the form
+// Settings that already have a good value, folded until they are needed
+const folded = (title, about, ...kids) => el('details', { className: 'folded' }, el('summary', {}, el('b', { textContent: title }), el('small', { textContent: about })), ...kids);
+// A mistake in a folded part must be seen, or Save seems to do nothing
+$('#editor').addEventListener('invalid', e => { const d = e.target.closest('details'); if (d) d.open = true; }, true);
 const field = (label, input) => el('label', {}, label, input);
 const lines = text => text.split('\n').map(x => x.trim()).filter(Boolean);
 const asLines = v => (Array.isArray(v) ? v : v ? [v] : []).join('\n');
@@ -111,14 +122,14 @@ async function editChannel(id, old) {
   const encoding = el('select', {}, el('option', { value: '', textContent: 'Default' }), ...[...new Set([...(library?.encodings || []), s.encoding].filter(Boolean))].map(n => el('option', { textContent: n, value: n }))); encoding.value = s.encoding || '';
   const color = i => { const x = el('input', { type: 'color', value: colors[i] }); get['color' + i] = () => x.value; return field(i ? 'Second colour' : 'First colour', x); };
   const place = '/srv/media/channels/' + id;
-  parts.push(head('Breaks'), two(number('start', 'Start programmes every … minutes', s.start_every_minutes ?? 30, 1, 240), number('per', 'Breaks inside a programme', b.per_program, 0, 10), number('minutes', 'Minutes per break', b.minutes, 0, 30, 'any'), number('over', 'Only in programmes over … minutes', b.only_over_minutes, 0, 600, 'any')),
-    head('What fills the breaks'), two(number('ads', 'Ads', mix.ads, 0, 1000), number('promos', 'Promos', mix.promos, 0, 1000), number('bumps', 'Bumps', mix.bumps, 0, 1000)),
-    two(area('adsdir', 'Folders with ads', clips.ads, place + '/ads'), area('promosdir', 'Folders with promos', clips.promos, place + '/promos'), area('bumpsdir', 'Folders with bumps', clips.bumps, place + '/bumps')),
-    head('Cards'), two(text('out', 'When a break starts', look.break_out ?? 'Back in a moment'), text('in', 'When it ends', look.break_in ?? "We're back"), text('tonight', "Above tonight's programmes", look.tonight ?? 'Tonight')),
-    two(color(0), color(1), text('background', 'Background picture or video (optional)', look.background), text('music', 'Music (optional)', look.music)),
-    head('Look and sound'), two(text('logo', 'Logo, a png file (optional)', s.logo, s.tunarr_id ? { placeholder: 'keeps the one it has' } : {}), field('Encoding', encoding), text('audio', 'Audio languages, first choice first', (s.audio || []).join(' '), { placeholder: 'eng jpn' }), text('subtitles', 'Subtitle languages', (s.subtitles || []).join(' '), { placeholder: 'none' })));
+  parts.push(folded('Breaks and ads', 'When programmes stop, for how long, and what fills it', two(number('start', 'Start programmes every … minutes', s.start_every_minutes ?? 30, 1, 240), number('per', 'Breaks inside a programme', b.per_program, 0, 10), number('minutes', 'Minutes per break', b.minutes, 0, 30, 'any'), number('over', 'Only in programmes over … minutes', b.only_over_minutes, 0, 600, 'any')),
+    head('What fills the breaks: how often each kind comes'), two(number('ads', 'Ads', mix.ads, 0, 1000), number('promos', 'Promos', mix.promos, 0, 1000), number('bumps', 'Bumps', mix.bumps, 0, 1000)),
+    two(area('adsdir', 'Folders with ads', clips.ads, place + '/ads'), area('promosdir', 'Folders with promos', clips.promos, place + '/promos'), area('bumpsdir', 'Folders with bumps', clips.bumps, place + '/bumps'))),
+    folded('Cards between programmes', 'Texts, colours, picture and music', two(text('out', 'When a break starts', look.break_out ?? 'Back in a moment'), text('in', 'When it ends', look.break_in ?? "We're back"), text('tonight', "Above tonight's programmes", look.tonight ?? 'Tonight')),
+    two(color(0), color(1), text('background', 'Background picture or video (optional)', look.background), text('music', 'Music (optional)', look.music))),
+    folded('Logo, sound and subtitles', 'Also the languages, and which graphics chip encodes it', two(text('logo', 'Logo, a png file (optional)', s.logo, s.tunarr_id ? { placeholder: 'keeps the one it has' } : {}), field('Encoding', encoding), text('audio', 'Audio languages, first choice first', (s.audio || []).join(' '), { placeholder: 'eng jpn' }), text('subtitles', 'Subtitle languages', (s.subtitles || []).join(' '), { placeholder: 'none' }))));
   box.replaceChildren(...parts); box.scrollTop = 0;
-  $('#editor h2').textContent = `channels/${id}.json`; $('#editor .problem').textContent = '';
+  $('#editor h2').textContent = `Edit ${s.name}`; $('#editor h2').title = `Saved in channels/${id}.json`; $('#editor .problem').textContent = '';
 
   function collect() {
     const words = v => v.split(/[\s,]+/).filter(Boolean), out = { ...s, name: get.name(), number: get.number(), ...get.content(), start_every_minutes: get.start(),

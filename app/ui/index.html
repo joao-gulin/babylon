@@ -4,6 +4,7 @@
 <body>
 <nav aria-label="Sections">
   <div class="brand"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M24 8h16v16h10v16h10v16H42V44a10 10 0 0 0-20 0v12H4V40h10V24h10z"/></svg>Babylon</div>
+  <button id="findopen" title="Find a page, a setting, a job or a channel">Find<kbd>Ctrl K</kbd></button>
   <button data-view="attention" hidden>Needs attention</button>
   <button data-view="first" hidden>Start here</button>
   <button data-view="dashboard" aria-current="page">Dashboard</button>
@@ -14,12 +15,14 @@
   <button data-view="indexers">Indexers</button>
   <button data-view="logs">Logs</button>
   <button data-view="setup">Setup</button>
-  <h2 id="pagestitle">Pages</h2>
+  <h2 id="pagestitle">Open a server</h2>
   <div id="pages"></div>
+  <button id="helpopen">Show me around</button>
   <p id="project"></p>
 </nav>
 <main>
   <h1 id="pagetitle"></h1>
+  <p id="about" class="muted" hidden></p>
   <p id="error" role="alert" hidden></p>
   <p id="next" hidden><span></span> <button>Show the steps</button></p>
   <section id="first" hidden>
@@ -29,10 +32,13 @@
     <p><button id="skipsteps">Skip the guide and show everything</button></p>
   </section>
   <section id="dashboard">
+    <h2>What do you want to do?</h2>
+    <div id="shortcuts" class="tiles"></div>
     <h2>This computer</h2>
     <div id="tiles" class="tiles"></div>
     <p id="attentionknown" class="muted" hidden><span></span> <button>Show</button></p>
-    <h2>Containers</h2>
+    <h2>Servers</h2>
+    <p class="muted">The programs that do the work. Green is fine. If one is not, look at its Logs or restart it.</p>
     <div class="scroll"><table>
       <thead><tr><th>Service</th><th>State</th><th class="num" title="100% is one processor core">CPU</th><th>Last 5 minutes</th><th class="num">Memory</th><th></th></tr></thead>
       <tbody id="containers"></tbody>
@@ -59,15 +65,12 @@
   <section id="channels" hidden>
     <div class="guidehead"><h2>On air</h2><div class="row"><button id="guideearlier">Earlier</button><button id="guidenow">Now</button><button id="guidelater">Later</button></div></div>
     <div class="scroll"><div id="guide"></div></div>
-    <h2>Your channels</h2>
-    <p class="muted">Each channel is a settings file in channels/. Preview it, draw its cards, then build it. <b>Apply look</b> changes only the name, number, logo, sound and encoding, and keeps the schedule.</p>
+    <div class="guidehead"><h2>Your channels</h2><button id="channelopen" class="primary">New channel</button></div>
+    <p class="muted"><b>Edit</b> says what is on it, <b>Preview</b> shows the result and changes nothing, <b>Build</b> puts it on air. Hold the mouse on a button to see what it does.</p>
     <div id="channellist" class="cards"></div>
     <h2>Holidays</h2>
     <p class="muted">Film channels can celebrate these by themselves. Babylon finds the films, also new ones, and a holiday waits until there are enough. Is a film in the wrong place? Press it once, and Babylon remembers. <span id="holidaynote"></span></p>
     <div id="holidaylist"></div>
-    <h2>New channel</h2>
-    <form id="newchannel" class="row"><input name="name" aria-label="Name" placeholder="saturday-cartoons" pattern="[a-z0-9][a-z0-9\-]*" title="Small letters, digits and dashes" required>
-      <select name="kind" aria-label="Kind"><option value="shows">Shows</option><option value="movies">Films</option></select><button>Create</button></form>
   </section>
   <section id="attention" hidden>
     <div class="guidehead"><p class="muted">Films no channel can show, missing dubs, wrong files and stuck downloads. A better file is downloaded and looked at first; the old one goes only when the new one is right.</p><button id="attentionagain">Check again</button></div>
@@ -75,9 +78,9 @@
   </section>
   <section id="indexers" hidden>
     <div class="guidehead"><h2>Your indexers</h2><button id="testall">Test all</button></div>
-    <p class="muted">The sites Prowlarr searches for Sonarr and Radarr. Changes reach both by themselves.</p>
     <div id="indexerlist"></div>
     <h2>Add an indexer</h2>
+    <p class="muted">New to this? Take a public one: it needs no account. Two or three are enough to start.</p>
     <div class="row"><input id="knownfilter" type="search" placeholder="Search by name, language or subject" aria-label="Search for an indexer">
       <select id="knownkind" aria-label="Kind"><option value="public">Public, no account needed</option><option value="semiPrivate">Semi-private, free account</option><option value="private">Private, members only</option><option value="usenet">Usenet</option><option value="">All</option></select></div>
     <p id="knowncount" class="muted"></p><div id="knownlist"></div>
@@ -95,12 +98,19 @@
     <h2>Included</h2><p class="muted">Jobs that come with Babylon.</p><div id="timers" class="cards"></div>
     <h2>Run something once</h2><p class="muted">The same jobs an automation can do, started by hand.</p><div id="tasklist"></div></section>
   <section id="setup" hidden>
-    <h2>Project folder</h2>
-    <form id="folder" class="row"><input name="dir" aria-label="Project folder" placeholder="/home/you/babylon" required><button>Use this folder</button></form>
+    <div id="nofolder" hidden>
+      <h2>Where is Babylon's folder?</h2>
+      <p>The app needs the project folder beside it: that is where the servers and their settings live. If you do not have it yet, open a terminal and run:</p>
+      <pre>git clone https://github.com/joao-gulin/babylon.git ~/babylon</pre>
+      <p>Then press the button. If you put it somewhere else, type that folder.</p>
+    </div>
+    <div id="setupjump" class="row" role="group" aria-label="Go to"></div>
+    <h2 id="folderhead" hidden>Project folder</h2>
+    <form id="folder" class="row"><input name="dir" aria-label="Project folder" placeholder="/home/you/babylon" value="~/babylon" required><button>Use this folder</button></form>
     <div id="setupbody">
       <h2>Checks</h2><ul id="checks"></ul>
       <h2 id="debridhome">Debrid services</h2><div id="debridbox">
-      <p class="muted">They download for you and keep the files. One is enough; with several, Decypharr can use them all. A key is checked with its service before it is saved.</p>
+      <p class="muted">A debrid service downloads films and shows for you and keeps the files, so they take no space here. It is a paid account at one of these. One is enough. Your key is checked before it is saved, and stays on this computer.</p>
       <div id="debrids"></div></div>
       <h2>Subtitles</h2>
       <p class="muted">Optional. Babylon gets them from OpenSubtitles.com for the films and shows you have, what is on a channel soonest first. Your login is checked before it is saved.</p>
@@ -114,15 +124,27 @@
         <label>Graphics device <select name="RENDER_DEVICE"></select></label>
         <button>Save</button> <span class="muted">Saved in .env. "Start everything" applies it.</span>
       </form>
-      <h2>Steps</h2><div id="setuptasks" class="cards"></div>
-      <h2>Sign-in details</h2><button id="showlogins">Show passwords</button><dl id="logins"></dl>
+      <h2>Installation</h2><p class="muted">What the first steps did. You need these again only to repair something.</p><div id="setuptasks" class="cards"></div>
+      <h2>Passwords</h2><p class="muted">Babylon made these accounts for you. You need them to sign in to a server, for example Jellyfin on your TV.</p><button id="showlogins">Show passwords</button><dl id="logins"></dl>
     </div>
   </section>
 </main>
-<dialog id="output"><header><h2></h2><span class="muted"></span></header><pre tabindex="0"></pre><footer><button class="danger" id="stop">Stop</button><button id="close">Close</button></footer></dialog>
+<dialog id="output"><header><h2></h2><span class="muted"></span><div class="meter" hidden><i></i></div></header><pre tabindex="0"></pre><footer><button class="danger" id="stop">Stop</button><button id="close">Close</button></footer></dialog>
 <dialog id="title"><div class="titlebox"></div><div id="titleextra"></div><p class="problem" role="alert"></p><footer><button id="titleclose">Close</button><button id="titlerequest" class="primary">Request</button></footer></dialog>
 <dialog id="editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="editcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
 <dialog id="automation-editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="automationcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
+<dialog id="newdialog"><form id="newchannel"><h2>New channel</h2>
+  <label>Name <input name="name" placeholder="Saturday Cartoons" maxlength="60" required></label>
+  <fieldset><legend>What is on it?</legend><label class="check"><input type="radio" name="kind" value="shows" checked> Shows: episodes of the shows you choose</label><label class="check"><input type="radio" name="kind" value="movies"> Films: chosen by genre, year or title</label></fieldset>
+  <p class="muted">Next you choose what is on it. Nothing goes on air before you press Build.</p><p class="problem" role="alert"></p>
+  <footer><button type="button" id="newcancel">Cancel</button><button class="primary">Create</button></footer></form></dialog>
+<dialog id="find"><input type="search" placeholder="Find anything: a page, a setting, a job, a channel" aria-label="Find anything" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="findlist"><div id="findlist" role="listbox"></div></dialog>
+<dialog id="welcome"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M24 8h16v16h10v16h10v16H42V44a10 10 0 0 0-20 0v12H4V40h10V24h10z"/></svg>
+  <h2>Welcome to Babylon</h2><p>Your own TV station at home: you ask for films and shows, Babylon gets them, and makes TV channels out of them.</p>
+  <ol><li><b>You ask</b><span>Search for a film or show and press Request.</span></li><li><b>Babylon gets it</b><span>It is searched for, downloaded by your debrid service, and appears in Jellyfin.</span></li><li><b>You watch</b><span>In Jellyfin when you like, or on TV channels that run all day.</span></li></ol>
+  <p class="muted"><b>What you need:</b> an account at a debrid service, such as TorBox, and about 10 GB of free disk space. The setup takes six short steps. You can stop at any time and go on later.</p>
+  <footer><button class="primary">Start</button></footer></dialog>
+<div id="tour" role="dialog" aria-label="Tour" hidden><small class="muted"></small><b></b><p></p><footer><button data-do="end">Close</button><button data-do="back">Back</button><button data-do="next" class="primary">Next</button></footer></div>
 <dialog id="ask"><p></p><form method="dialog"><button value="">Cancel</button><button value="yes" class="primary">Continue</button></form></dialog>
 <dialog id="indexer"><form><h2></h2><p class="muted"></p><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="indexercancel">Cancel</button><button type="button" id="indexerforce" hidden>Save anyway</button><button class="primary">Test and save</button></footer></form></dialog>
 <dialog id="activity"><h2></h2><p class="now" role="status"></p><div class="parts"></div><h3>What happened</h3><ol class="log"></ol><p class="problem" role="alert"></p><footer><button value="close">Close</button></footer></dialog>
@@ -143,5 +165,6 @@
 <script src="extras.js"></script>
 <script src="automations.js"></script>
 <script src="first.js"></script>
+<script src="help.js"></script>
 <script src="start.js"></script>
 </body></html>

@@ -5,7 +5,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const size = b => b >= 1e12 ? (b / 1099511627776).toFixed(1) + ' TB' : b >= 1e9 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
 
 let catalog = { services: [], tasks: [], timers: [] };
-let view = 'dashboard', watching = 0;
+let view = 'dashboard', watching = 0, folder = null;
 const history = new Map(), busy = new Set(), problems = new Map();
 const POINTS = 60, EVERY = 5000;
 
@@ -13,7 +13,7 @@ const POINTS = 60, EVERY = 5000;
 function report(source, error) {
   if (error) problems.set(source, String(error)); else problems.delete(source);
   $('#error').hidden = !problems.size;
-  $('#error').textContent = [...problems.values()].join('\n');
+  $('#error').textContent = [...new Set(problems.values())].join('\n');
 }
 async function attempt(source, work) {
   try { const r = await work(); report(source); return r; } catch (e) { report(source, e); }
@@ -129,7 +129,7 @@ async function refresh() {
 // ---- output window
 let current = null; // the task it shows
 function openOutput(title) {
-  const d = $('#output'); d.querySelector('h2').textContent = title; d.querySelector('header span').textContent = ''; d.querySelector('pre').textContent = '';
+  const d = $('#output'); d.querySelector('h2').textContent = title; d.querySelector('header span').textContent = ''; d.querySelector('.meter').hidden = true; d.querySelector('pre').textContent = '';
   if (!d.open) d.showModal();
 }
 const runs = new Map(); // task id -> { lines, status }
@@ -137,7 +137,19 @@ function show(task) {
   const r = runs.get(task.id); current = task.id; openOutput(task.name);
   const pre = $('#output pre'); pre.textContent = r.lines.join('\n'); pre.scrollTop = pre.scrollHeight; showStatus(r);
 }
-function showStatus(r) { $('#output header span').textContent = r.status; $('#stop').hidden = !r.running; $('#stop').disabled = false; }
+// "== 3/11 Jellyfin" says how far it is. Docker writes a line for every piece it downloads: those become one number.
+const UNITS = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 };
+function follows(r, line) {
+  const step = line.match(/^== (\d+)\/(\d+) (.+)/), piece = line.match(/^\s*([0-9a-f]{12}) (Downloading|Extracting|Waiting|Pulling fs layer|Verifying Checksum|Download complete|Pull complete|Already exists)\s*(?:([\d.]+)([kMG]?B))?/);
+  if (step) { r.part = [Number(step[1]), Number(step[2]), step[3]]; r.got = new Map(); if (current) showStatus(r); return false; }
+  if (!piece) return false;
+  if (piece[2] === 'Downloading' && piece[3]) (r.got ||= new Map()).set(piece[1], Number(piece[3]) * UNITS[piece[4]]);
+  return true;
+}
+function showStatus(r) {
+  const got = r.running && r.got?.size ? [...r.got.values()].reduce((a, b) => a + b) : 0, bar = $('#output .meter');
+  bar.hidden = !r.part; if (r.part) bar.firstChild.style.width = (r.status === 'Finished' ? 100 : (r.part[0] - 1) / r.part[1] * 100) + '%';
+  $('#output header span').textContent = r.status + (r.part && r.status !== 'Finished' ? `, step ${r.part[0]} of ${r.part[1]}: ${r.part[2]}` : '') + (got ? `. Downloaded ${size(got)}` : ''); $('#stop').hidden = !r.running; $('#stop').disabled = false; }
 async function runTask(task, values, sure) { // true when it finished well
   if (runs.get(task.id)?.running) return show(task);
   if (task.confirm && !sure && !await ask(task.confirm)) return;
@@ -145,6 +157,7 @@ async function runTask(task, values, sure) { // true when it finished well
   const output = new Channel();
   output.onmessage = ({ kind, value }) => {
     if (kind === 'line') {
+      if (follows(r, value)) { if (current === task.id) showStatus(r); return; }
       r.lines.push(value); if (r.lines.length > 5000) r.lines.splice(0, 1000);
       if (current === task.id) { const p = $('#output pre'), end = p.scrollHeight - p.scrollTop - p.clientHeight < 30; p.append((p.textContent ? '\n' : '') + value); if (end) p.scrollTop = p.scrollHeight; }
     } else finish(value === 0 ? 'Finished' : value == null ? 'Stopped' : `Failed (exit code ${value})`);
@@ -190,8 +203,8 @@ async function loadTimers() {
       const toggle = el('button', { textContent: s.enabled ? 'Turn off' : 'Turn on', onclick: act(t.id, s.enabled ? 'disable' : 'enable') }), run = el('button', { textContent: 'Run now', disabled: s.running });
       run.onclick = async () => { if (await ask(`${t.about} Run it now?`)) act(t.id, 'run')(); };
       toggle.dataset.key = t.id + 'toggle'; run.dataset.key = t.id + 'run'; row.append(toggle, run);
-    }
-    const [cls, text] = !s.installed ? ['', 'Not installed: see Setup'] : s.running ? ['warn', 'Running'] : s.failed ? ['bad', 'The last run failed'] : s.enabled ? ['good', 'On'] : ['', 'Off'];
+    } else row.append(el('button', { textContent: 'Install', onclick: () => runTask(catalog.tasks.find(x => x.id === 'timers'), {}) }));
+    const [cls, text] = !s.installed ? ['', 'Not installed yet'] : s.running ? ['warn', 'Running'] : s.failed ? ['bad', 'The last run failed'] : s.enabled ? ['good', 'On'] : ['', 'Off'];
     return el('div', { className: 'card' }, el('h3', { textContent: t.name }), el('p', { textContent: t.about }), el('span', { className: 'dot ' + cls, textContent: text }),
       el('small', { className: 'muted', textContent: [s.next && `Next: ${s.next}`, s.last && s.last !== 'n/a' && `Last: ${s.last}`].filter(Boolean).join(' · ') }), row);
   }));
@@ -203,11 +216,12 @@ async function loadDebrids() {
   const list = await attempt('debrids', () => invoke('debrids')); if (list) $('#debrids').replaceChildren(...list.map(debridRow));
 }
 function debridRow(s) {
-  const input = el('input', { type: 'password', name: 'key', autocomplete: 'off', required: true, placeholder: `Key from ${s.page}` }); input.setAttribute('aria-label', `${s.name} API key`);
-  const problem = el('small', { className: 'why' }), send = el('button', { textContent: 'Connect' }), form = el('form', { className: 'row', hidden: s.connected }, input, send);
-  const restart = `Decypharr restarts for this, so anything playing from it stops for a moment.${watching ? ` ${watching === 1 ? 'Someone is' : watching + ' people are'} watching a channel now.` : ''}`;
+  const input = el('input', { type: 'password', name: 'key', autocomplete: 'off', required: true, placeholder: 'Paste your API key' }); input.setAttribute('aria-label', `${s.name} API key`);
+  const problem = el('small', { className: 'why' }), send = el('button', { textContent: 'Connect' }), form = el('form', { className: 'row', hidden: s.connected }, input, send, el('small', { className: 'muted', textContent: `Find it at ${s.page}` }));
+  // Before the installation there is nothing to restart
+  const running = stepsDone || last.containers.some(c => c.service === 'decypharr'), restart = `Decypharr restarts for this, so anything playing from it stops for a moment.${watching ? ` ${watching === 1 ? 'Someone is' : watching + ' people are'} watching a channel now.` : ''}`;
   form.onsubmit = async e => {
-    e.preventDefault(); if (!await ask(`Connect ${s.name}? ${restart}`)) return;
+    e.preventDefault(); if (running && !await ask(`Connect ${s.name}? ${restart}`)) return;
     send.disabled = true; send.textContent = 'Checking…'; problem.textContent = '';
     try { await invoke('connect_debrid', { id: s.id, key: input.value }); input.value = ''; input.blur(); await loadDebrids(); loadSteps(); } catch (x) { problem.textContent = x; }
     send.disabled = false; relabel(send, 'Connect');
@@ -265,14 +279,17 @@ function go(name) {
   view = name; $('#pagetitle').textContent = name === 'first' ? '' : [...document.querySelector(`nav [data-view=${name}]`).childNodes].find(n => n.nodeType === 3).data; $('main').scrollTop = 0;
   for (const s of document.querySelectorAll('main section')) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll('nav [data-view]')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  sayAbout(name); if (!folder) return; // nothing can be asked yet
   if (name === 'automation') { loadTimers(); loadAutomations(); } if (name === 'setup') loadSetup(); if (name === 'dashboard') refresh(); if (name === 'channels') { loadChannels(); loadGuide(); loadHolidays(); } if (name === 'attention' && !attention) loadAttention(); showAttention(); if (name === 'logs') startLogs(); if (name === 'media') openMedia(); if (name === 'indexers') openIndexers(); loadSteps();
 }
 for (const b of document.querySelectorAll('nav [data-view]')) b.onclick = () => go(b.dataset.view);
 let timer;
 async function start() {
-  const root = await invoke('project_info'); $('#setupbody').hidden = !root;
-  if (!root) { go('setup'); return report('folder', 'Choose the folder that has compose.yaml and catalog.json.'); }
-  $('#project').textContent = root; $('#folder').dir.value = root;
+  const root = folder = await invoke('project_info'); $('#setupbody').hidden = !root; $('#nofolder').hidden = !!root;
+  document.body.classList.toggle('nofolder', !root);
+  if (!root) { go('setup'); return welcome(); }
+  $('#folderhead').hidden = false; $('#setupbody').append($('#folderhead'), $('#folder')); // chosen, so it is no longer the first thing here
+  problems.clear(); report('folder'); $('#project').textContent = root; $('#folder').dir.value = root;
   const c = await attempt('catalog', () => invoke('catalog')); if (!c) return;
   catalog = c;
   $('#pages').replaceChildren(...c.services.filter(s => s.url).map(s => { const b = el('button', { textContent: s.name, title: s.about, onclick: () => attempt('page', () => invoke('open_service', { service: s.id })) }); b.dataset.key = s.id; b.append(icon('external')); return b; }));

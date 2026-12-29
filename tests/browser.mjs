@@ -1,5 +1,5 @@
 // Opens the app's page in a real browser, with made-up answers in place of the app: node tests/browser.mjs
-// Every tab must open without an error, and the login for subtitles must work from start to end.
+// Every tab must open without an error, the login for subtitles must work from start to end, and so must the first start and finding things.
 // Needs Node 22 and Chrome or Chromium; CHROME says where it is when it is not found. PICTURE=file.png keeps a picture.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -14,17 +14,18 @@ if (!CHROME) { console.error('No Chrome or Chromium found. Set CHROME to its pat
 
 // Runs in the page before its own scripts. Text that a script prints is given as text.
 function pretend(catalog) {
+  const fresh = location.search.includes('new'), nowhere = location.search.includes('nowhere');
   const names = { en: 'English', 'pt-BR': 'Portuguese (Brazil)', pt: 'Portuguese (Portugal)' };
   let subs = { names, languages: [], not_for: [], downloads: null, plugin: false, connected: false, refused: false, timer: false, running: false };
   const calls = window.calls = [], wrong = window.wrong = [];
   addEventListener('error', e => wrong.push(`${e.message} (${e.filename.split('/').pop()}:${e.lineno})`));
   addEventListener('unhandledrejection', e => wrong.push(`${e.reason?.stack || e.reason}`));
-  localStorage.stepsDone = '1';
+  if (fresh) localStorage.clear(); else localStorage.stepsDone = localStorage.welcomed = '1';
   const both = { items: [], problems: [] };
   const answers = {
-    project_info: '/home/you/babylon', catalog, containers: catalog.services.map(s => ({ service: s.id, name: 'tv-' + s.id, image: s.id + ':1', state: 'running', status: 'Up 2 hours', health: 'healthy' })),
+    project_info: nowhere ? undefined : '/home/you/babylon', catalog, containers: catalog.services.map(s => ({ service: s.id, name: 'tv-' + s.id, image: s.id + ':1', state: 'running', status: 'Up 2 hours', health: 'healthy' })),
     stats: catalog.services.map(s => ({ name: 'tv-' + s.id, cpu: 1.5, memory: 2e8 })), health: Object.fromEntries(catalog.services.map(s => [s.id, true])),
-    progress: { computer: true, debrid: true, servers: true, indexers: 1, titles: 3, ready: 3, channels: 1 },
+    progress: fresh ? { computer: true, debrid: false, servers: false, indexers: 0, titles: 0, ready: 0, channels: 0 } : { computer: true, debrid: true, servers: true, indexers: 1, titles: 3, ready: 3, channels: 1 },
     timers: catalog.timers.map(t => ({ ...t, active: true, enabled: true, next: null, last: null })),
     setup_checks: { checks: [{ name: 'Docker', ok: true, help: '' }], values: { TZ: 'Europe/Lisbon' }, render_devices: ['/dev/dri/renderD128'], nvidia: null },
     debrids: [{ id: 'torbox', name: 'TorBox', page: 'torbox.app/settings', connected: false }], extras: { vpn_saved: false, vpn_on: false, usenet: [], drives: [] },
@@ -39,13 +40,14 @@ function pretend(catalog) {
     },
     'subtitles check': () => 'The login works.',
     'subtitles disconnect': () => { subs = { ...subs, connected: false, timer: false }; return 'Disconnected.'; },
-    'attention list': () => ({ items: [], notes: [] }), 'automations list': () => [], 'holidays list': () => ({ enough: 5, channels: [], holidays: [] }) };
+    'attention list': () => ({ items: [], notes: [] }), 'automations list': () => ({ automations: [], tasks: [], hours: [1] }), 'holidays list': () => ({ enough: 5, channels: [], holidays: [] }) };
   const invoke = async (command, a = {}) => {
     calls.push([command, a.what, a.action, a.values]);
     if (command === 'extra_action') {
       const f = scripts[`${a.what} ${a.action}`]; if (!f) throw `no made-up answer for ${a.what} ${a.action}`;
       const r = f(a.values); return typeof r === 'string' ? r : JSON.stringify(r);
     }
+    if (command === 'run_task') { for (const value of ['== 1/2 Checks', '  0123456789ab Downloading 1.5MB', 'ready']) a.output.onmessage({ kind: 'line', value }); a.output.onmessage({ kind: 'end', value: 0 }); return; }
     if (!(command in answers)) throw `no made-up answer for ${command}`;
     if (answers[command] === null) throw 'not here';
     return structuredClone(answers[command]);
@@ -69,6 +71,23 @@ async function test() {
   }
   if (out.length < 7) throw Error('Only these tabs were there: ' + out);
 
+  // Find anything: typing and Enter lead to the place
+  const find = document.querySelector('#find'), field = find.querySelector('input'), key = k => field.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true })); same('Ctrl K opens the search', find.open, true);
+  field.value = 'password'; field.oninput(); key('Enter');
+  same('it leads to Setup', [find.open, document.querySelector('#setup').hidden, !!document.querySelector('h2.found')?.textContent.match('Passwords')], [false, false, true]);
+
+  document.querySelector('#helpopen').click(); const tour = document.querySelector('#tour'); let stops = 0;
+  while (!tour.hidden && stops < 20) { stops++; tour.querySelector('[data-do=next]').click(); await wait(20); }
+  same('the tour ends by itself', [tour.hidden, stops], [true, 8]);
+
+  // A channel may have any name; Docker's lines become one number
+  document.querySelector('nav [data-view=channels]').click(); document.querySelector('#channelopen').click();
+  const made = document.querySelector('#newchannel'); made.elements.name.value = ' Sábado: Cartoons! '; made.requestSubmit();
+  await until('the channel is made', () => window.calls.some(c => c[0] === 'run_task'));
+  same('its file has a simple name', window.calls.find(c => c[0] === 'run_task')[3], { name: 'sabado-cartoons', kind: 'shows' });
+  await wait(50); same('what the output showed', runs.get('channel-new').lines, ['== 1/2 Checks', 'ready']); same('what was downloaded', [...runs.get('channel-new').got.values()], [1.5e6]);
+
   document.querySelector('nav [data-view=setup]').click();
   await until('the card for subtitles', () => says('Not connected')); press('Connect');
   let f = box.querySelector('form'); same('the form is open', f.hidden, false);
@@ -86,9 +105,26 @@ async function test() {
   return `${out.length} tabs opened, and subtitles connected, changed and disconnected`;
 }
 
+// The first start: with the project folder, and without it
+async function first() {
+  const until = async (what, f) => { for (let i = 0; i < 60; i++) { if (f()) return; await new Promise(r => setTimeout(r, 50)); } throw Error('This did not happen: ' + what); };
+  const $ = s => document.querySelector(s), nowhere = location.search.includes('nowhere');
+  await until('the welcome', () => $('#welcome').open); $('#welcome button').click();
+  if (nowhere) { if ($('#nofolder').hidden || $('#folder').hidden) throw Error('It does not say how to get the folder'); }
+  else {
+    await until('the step for debrid services', () => $('#steps .now input[type=password]'));
+    const f = $('#steps .now form'); if (!f.textContent.includes('Find it at torbox.app')) throw Error('It does not say where the key is');
+    f.querySelector('input').value = 'x'; f.requestSubmit(); await new Promise(r => setTimeout(r, 100)); if ($('#ask').open) throw Error('It asks about restarting a server that is not there yet');
+  }
+  if (!nowhere && $('#steps li').textContent.length < 5) throw Error('No steps');
+  if (nowhere && !$('#error').hidden) throw Error('A new user sees an error: ' + $('#error').textContent);
+  if (window.wrong.length) throw Error(window.wrong.join());
+  return nowhere ? 'the first start without the folder says what to do' : 'the first start shows the welcome and the steps';
+}
+
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
 const server = createServer((q, a) => {
-  const name = q.url === '/' ? 'index.html' : q.url.slice(1).split('?')[0];
+  const name = /^\/(\?|$)/.test(q.url) ? 'index.html' : q.url.slice(1).split('?')[0];
   if (!readdirSync(UI).includes(name)) { a.writeHead(404); return a.end(); }
   a.writeHead(200, { 'Content-Type': (TYPES[name.split('.').pop()] || 'application/octet-stream') + '; charset=utf-8' }); a.end(readFileSync(join(UI, name)));
 });
@@ -108,11 +144,14 @@ try {
   await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
   await new Promise(r => setTimeout(r, 500));
   const r = await send('Runtime.evaluate', { expression: `(${test})()`, awaitPromise: true, returnByValue: true });
+  const says = async r => { if (!r.exceptionDetails) return console.log('OK: ' + r.result.value); const seen = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.wrong)' });
+    failed = `${failed ? failed + '\n' : ''}${r.exceptionDetails.exception?.description || r.exceptionDetails.text}\nErrors on the page: ${seen.result?.value}`; };
   if (process.env.PICTURE) writeFileSync(process.env.PICTURE, Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
-  if (r.exceptionDetails) {
-    const seen = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.wrong)' });
-    failed = `${r.exceptionDetails.exception?.description || r.exceptionDetails.text}\nErrors on the page: ${seen.result?.value}`;
-  } else console.log('OK: ' + r.result.value);
+  await says(r);
+  for (const how of ['new', 'new-nowhere']) {
+    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?${how}` }); await new Promise(r => setTimeout(r, 500));
+    await says(await send('Runtime.evaluate', { expression: `(${first})()`, awaitPromise: true, returnByValue: true }));
+  }
 } catch (e) { failed = e.stack; }
 clearTimeout(late); chrome.removeAllListeners('exit'); const gone = new Promise(r => chrome.on('exit', r)); chrome.kill(); await gone; server.close(); server.closeAllConnections();
 rmSync(folder, { recursive: true, force: true, maxRetries: 5 });

@@ -77,27 +77,27 @@ The app is only the control panel. The servers keep running when you close it.
 - **Docker** with the **Compose** plugin. Babylon installs them if they are missing (tested on Arch, Debian, Ubuntu and Fedora)
 - **A graphics chip that can encode video.** Check that `ls /dev/dri` lists a `renderD...` file. Almost every Intel or AMD chip from the last ten years works. An NVIDIA card is optional; install its driver first
 - **An account at a debrid service**, and its API key: [TorBox](https://torbox.app), [Real-Debrid](https://real-debrid.com), [AllDebrid](https://alldebrid.com), [Premiumize](https://www.premiumize.me) or [Debrid-Link](https://debrid-link.com). You can use several side by side. Only TorBox has been tested with a real account so far; for the others, please open an issue and say how it went
-- **Python 3, `curl`, `jq`, `ffmpeg` and `fontconfig`** for the scripts, and `ufw` if you want the setup to open the firewall
+- **`git`, Python 3, `curl`, `jq`, `ffmpeg` and `fontconfig`** for the scripts, and `ufw` if you want the setup to open the firewall
 - About 8 GB of memory (16 GB is comfortable), and 10 GB of disk space for the servers and their settings. Films stay at the debrid service
 
 On Arch:
 
-    sudo pacman -S python curl jq ffmpeg fontconfig
+    sudo pacman -S git python curl jq ffmpeg fontconfig
 
 On Debian and Ubuntu:
 
-    sudo apt install python3 curl jq ffmpeg fontconfig
+    sudo apt install git python3 curl jq ffmpeg fontconfig
 
 ## Install
 
 ### 1. Get the project
-Put it where it can stay: the servers keep their settings in this folder.
+Put it where it can stay: the servers keep their settings in this folder. The app finds it by itself in your home folder.
 
-    git clone https://github.com/joao-gulin/babylon.git
-    cd babylon
+    git clone https://github.com/joao-gulin/babylon.git ~/babylon
+    cd ~/babylon
 
 ### 2. Get the app
-**Ready-made:** take the `.deb` (Debian, Ubuntu), `.rpm` (Fedora) or `.AppImage` from the [latest release](https://github.com/joao-gulin/babylon/releases/latest), for computers with an Intel or AMD processor (x86-64). You still need the project folder from step 1: at the first start, type it under **Setup**. When you update one, update the other.
+**Ready-made:** take the `.deb` (Debian, Ubuntu), `.rpm` (Fedora) or `.AppImage` from the [latest release](https://github.com/joao-gulin/babylon/releases/latest), for computers with an Intel or AMD processor (x86-64). You still need the project folder from step 1: if it is not `~/babylon`, the app asks where it is. When you update one, update the other.
 
 **Or build it yourself.** You need a current stable [Rust](https://rustup.rs) (tested with 1.101) and the libraries that Tauri uses:
 
@@ -112,21 +112,23 @@ Then build and start it:
     cargo build --release --features tauri/custom-protocol
     ./target/release/babylon
 
-The app looks for the project in the folder it was started from and the ones above it. If it finds none, type the folder under **Setup**.
+The app looks for the project in the folder it was started from, the ones above it, and `~/babylon`. If it finds none, it asks.
 
 To make a .deb, .rpm or AppImage, you also need Node.js: `cd app && npx @tauri-apps/cli@2 build`.
 
 ## First-time setup
 ![The first steps](docs/images/first-steps.png)
 
-The first time, the app shows **Start here** and nothing else. Each step opens when the one before it is finished, and the other parts of the app appear when you can use them:
+The first time, the app says in a few words what it does, and shows **Start here** and nothing else. Each step opens when the one before it is finished, and the other parts of the app appear when you can use them:
 
-1. **Prepare this computer.** Installs Docker if you do not have it, makes `/srv/media`, lets your account use Docker, and opens ports 8096 and 8000 for your home network if you use `ufw`. It asks for your password.
+1. **Prepare this computer.** Installs Docker and the small programs from the list above if you do not have them, makes `/srv/media`, lets your account use Docker, and opens ports 8096 and 8000 for your home network if you use `ufw`. It asks for your password.
 2. **Connect a debrid service.** Paste its API key. Babylon checks the key with the service first.
 3. **Install the servers.** This finds your time zone and graphics chip, downloads the servers, makes the accounts and passwords, and connects everything. Servers you already have can come along, see below.
 4. **Add an indexer.** Without one, nothing can be found.
 5. **Add your first film or show** in the Library.
 6. **Make a TV channel** from what you have. Optional.
+
+After the last step a short tour shows every page; **Show me around** at the bottom left starts it again. **Find** (Ctrl K) leads to any page, setting, job or channel.
 
 Everything else is under **Setup**: more services, the graphics device, the timers, and the passwords that were made. If you know your way around, *Skip the guide* shows it all at once.
 
