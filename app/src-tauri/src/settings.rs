@@ -17,7 +17,7 @@ pub fn find_project(saved: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|d| is_project(d)).and_then(|d| d.canonicalize().ok())
 }
 
-pub const KEYS: [&str; 6] = ["TORBOX_API_KEY", "TZ", "PUID", "PGID", "RENDER_DEVICE", "RENDER_GID"];
+pub const KEYS: [&str; 10] = ["TORBOX_API_KEY", "REALDEBRID_API_KEY", "ALLDEBRID_API_KEY", "PREMIUMIZE_API_KEY", "DEBRIDLINK_API_KEY", "TZ", "PUID", "PGID", "RENDER_DEVICE", "RENDER_GID"];
 
 pub fn get(text: &str, key: &str) -> Option<String> {
     text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key)
@@ -43,6 +43,11 @@ pub fn set(text: &str, key: &str, value: &str) -> Result<String, String> {
     Ok(lines.join("\n") + "\n")
 }
 
+/// Take a line out, and keep everything else.
+pub fn clear(text: &str, key: &str) -> String {
+    text.lines().filter(|l| l.split_once('=').is_none_or(|(k, _)| k.trim() != key)).map(|l| format!("{l}\n")).collect()
+}
+
 /// Write a new private file, then swap it in, so a crash cannot leave half a file.
 pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     let part = path.with_extension("part");
@@ -56,6 +61,11 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_keeps_other_lines() {
+        assert_eq!(clear("# TZ=x\nTZ=a\nPUID=1\n", "TZ"), "# TZ=x\nPUID=1\n");
+    }
     #[test]
     fn set_keeps_other_lines() {
         let t = set("# note\nTORBOX_API_KEY=old\nOTHER=1\n", "TORBOX_API_KEY", "new").unwrap();

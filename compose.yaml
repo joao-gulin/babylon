@@ -1,26 +1,5 @@
-# Jellyfin + Tunarr + TorBox mount. Everything sees media at /srv/media.
+# Jellyfin + Tunarr + debrid files through Decypharr. Everything sees media at /srv/media.
 services:
-  rclone:
-    image: rclone/rclone:1.76.1
-    container_name: tv-rclone
-    restart: unless-stopped
-    env_file: .env            # TORBOX_API_KEY lives here (private)
-    environment:
-      RCLONE_WEBDAV_URL: https://webdav.torbox.app
-      RCLONE_WEBDAV_VENDOR: other
-      RCLONE_WEBDAV_USER: torbox
-    devices: ["/dev/fuse"]
-    cap_add: [SYS_ADMIN]
-    security_opt: ["apparmor:unconfined"]
-    entrypoint: ["/bin/sh", "/mount.sh"]
-    volumes:
-      - ./scripts/mount.sh:/mount.sh:ro
-      - ./cache/rclone:/cache
-      - type: bind
-        source: /srv/media
-        target: /srv/media
-        bind: { propagation: rshared }
-
   jellyfin:
     image: jellyfin/jellyfin:12.4
     container_name: tv-jellyfin
@@ -30,7 +9,7 @@ services:
     ports: ["8096:8096/tcp", "7359:7359/udp"]
     environment:
       TZ: ${TZ:-Europe/Lisbon}
-      # Default is 1G/200M, which downloads most of each TorBox episode during scans
+      # Default is 1G/200M, which downloads most of each debrid episode during scans
       JELLYFIN_FFmpeg__probesize: 50M
       JELLYFIN_FFmpeg__analyzeduration: 20M
     devices: ["${RENDER_DEVICE:-/dev/dri/renderD129}:${RENDER_DEVICE:-/dev/dri/renderD129}"]   # set RENDER_DEVICE in .env
@@ -161,7 +140,7 @@ services:
       retries: 3
       start_period: 90s
 
-  # Download client for Sonarr and Radarr: sends grabs to TorBox and links the files. Run scripts/setup-decypharr.py first.
+  # Download client for Sonarr and Radarr: sends grabs to your debrid services, shows their files in /srv/media/decypharr and links the files. Run scripts/setup-decypharr.py first.
   decypharr:
     # cy01/blackhole:v2.7.2 plus a fix so stalled TorBox downloads are kept. To undo, put that name back here.
     image: tv-decypharr:2.7.2-stalled

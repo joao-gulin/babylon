@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod catalog;
+mod debrid;
 mod channels;
 mod arr;
 mod prowlarr;
@@ -439,6 +440,21 @@ fn timer_action(app: State<App>, id: String, action: String) -> Answer<()> {
     system::run(&root, 20, &[&["systemctl", "--user"], args].concat()).map(|_| ())
 }
 
+#[tauri::command(async)]
+fn debrids(app: State<App>) -> Answer<Vec<debrid::State>> {
+    debrid::list(&app.root()?)
+}
+
+#[tauri::command(async)]
+fn connect_debrid(app: State<App>, id: String, key: String) -> Answer<debrid::Account> {
+    debrid::connect(&app.root()?, &app.service("decypharr")?.url.unwrap_or_default(), &id, &key)
+}
+
+#[tauri::command(async)]
+fn disconnect_debrid(app: State<App>, id: String) -> Answer<()> {
+    debrid::disconnect(&app.root()?, &app.service("decypharr")?.url.unwrap_or_default(), &id)
+}
+
 #[derive(Serialize)]
 struct Check {
     name: String,
@@ -449,7 +465,7 @@ struct Check {
 #[derive(Serialize)]
 struct Setup {
     checks: Vec<Check>,
-    /// Current .env values. The TorBox key is only "set" or empty.
+    /// Current .env values, without the debrid keys
     values: HashMap<String, String>,
     render_devices: Vec<String>,
 }
@@ -464,11 +480,11 @@ fn setup_checks(app: State<App>) -> Answer<Setup> {
         .map(|d| d.path().to_string_lossy().into_owned()).filter(|p| p.contains("renderD")).collect();
     render_devices.sort();
     let device = settings::get(&env, "RENDER_DEVICE").unwrap_or_else(|| "/dev/dri/renderD129".into());
-    let media = ["shows", "movies", "torbox"].iter().all(|d| PathBuf::from("/srv/media").join(d).is_dir());
+    let media = ["shows", "movies", "decypharr"].iter().all(|d| PathBuf::from("/srv/media").join(d).is_dir());
     let checks = vec![
         check("Docker works without sudo", docker.is_ok(), "Install Docker, run \"System setup\", then log out and in"),
         check("Docker Compose", system::run(&root, 10, &["docker", "compose", "version"]).is_ok(), "Install the Docker Compose plugin"),
-        check("TorBox key", settings::get(&env, "TORBOX_API_KEY").is_some(), "Fill it in below"),
+        check("Debrid service", debrid::any(&root), "Connect one below"),
         check("Graphics device", render_devices.contains(&device), &format!("{device} does not exist: choose another below")),
         check("Media folders in /srv/media", media, "Run \"System setup\""),
         check("Services are configured", root.join("config/logins.json").is_file(), "Run \"Configure the services\""),
@@ -476,9 +492,7 @@ fn setup_checks(app: State<App>) -> Answer<Setup> {
     ];
     let mut values: HashMap<String, String> = settings::KEYS.iter()
         .filter_map(|k| Some((k.to_string(), settings::get(&env, k)?))).collect();
-    if let Some(v) = values.get_mut("TORBOX_API_KEY") {
-        *v = "set".into();
-    }
+    values.retain(|k, _| !k.ends_with("_API_KEY"));
     Ok(Setup { checks, values, render_devices })
 }
 
@@ -536,7 +550,8 @@ fn main() {
             open_service, run_task, stop_task, timers, timer_action, setup_checks,
             save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action,
             downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel,
-            indexers, known_indexers, indexer_form, save_indexer, indexer_action
+            indexers, known_indexers, indexer_form, save_indexer, indexer_action,
+            debrids, connect_debrid, disconnect_debrid
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start")

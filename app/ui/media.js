@@ -158,7 +158,7 @@ function downloadRow(d) {
       if (!await ask(question)) return;
       for (const x of row.children) x.disabled = true;
       const behind = await attempt('download', () => invoke('download_action', { service: d.app, id: d.id, action }));
-      $('#downloadnote').textContent = behind ? `Done for ${name}. The download app could not delete its own part, so that stays there and in TorBox. It does no harm.` : '';
+      $('#downloadnote').textContent = behind ? `Done for ${name}. The download app could not delete its own part, so that stays there and at the debrid service. It does no harm.` : '';
       loadDownloads();
     } });
     b.setAttribute('aria-label', `${label}: ${name}`); b.dataset.key = d.app + d.id + action; row.append(b);

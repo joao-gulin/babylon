@@ -8,8 +8,8 @@ cd "$(dirname "$(realpath "$0")")/.."
 step() { echo; echo "== $*"; }
 wait_for() { for _ in $(seq 60); do curl -fsS -m 3 -o /dev/null "http://localhost:$1" 2>/dev/null && return; sleep 2; done; echo "No answer from localhost:$1"; exit 1; }
 # Docker would create missing folders as root
-mkdir -p config/{jellyfin,tunarr,seerr,sonarr,radarr,prowlarr,decypharr} cache/{rclone,jellyfin,decypharr}; chmod 700 config
-step "First services"; docker compose up -d rclone jellyfin tunarr seerr sonarr
+mkdir -p config/{jellyfin,tunarr,seerr,sonarr,radarr,prowlarr,decypharr} cache/{jellyfin,decypharr}; chmod 700 config
+step "First services"; docker compose up -d jellyfin tunarr seerr sonarr
 wait_for 8096/health; wait_for 8000/api/version; wait_for 5055/api/v1/status; wait_for 8989/ping
 step Jellyfin; python3 scripts/setup-jellyfin.py
 step Tunarr; python3 scripts/setup-tunarr.py

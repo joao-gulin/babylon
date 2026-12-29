@@ -50,9 +50,9 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
                                   |
     It is searched for          Sonarr (shows), Radarr (films)  <-  Prowlarr (indexers)
                                   |                                   ^ FlareSolverr or Trawl
-    It is added to TorBox       Decypharr
+    It goes to your debrid      Decypharr
                                   |
-    It appears as a file        /srv/media  (rclone shows your TorBox files here)
+    It appears as a file        /srv/media  (Decypharr shows your debrid files here)
                                   |
     It joins your library       Jellyfin  ------------------->  phones, TVs, browsers
                                   |
@@ -67,8 +67,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 | [Seerr](https://github.com/seerr-team/seerr) | Requests | `http://localhost:5055` |
 | [Sonarr](https://sonarr.tv) / [Radarr](https://radarr.video) | Find shows / films | `http://localhost:8989` / `:7878` |
 | [Prowlarr](https://prowlarr.com) | Indexers for both | `http://localhost:9696` |
-| [Decypharr](https://github.com/sirrobot01/decypharr) | Sends downloads to TorBox | `http://localhost:8282` |
-| [rclone](https://rclone.org) | Shows TorBox as a folder | no page |
+| [Decypharr](https://github.com/sirrobot01/decypharr) | Sends downloads to your debrid services and shows their files | `http://localhost:8282` |
 | [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), [Trawl](https://github.com/germondai/trawl) | Pass Cloudflare checks for Prowlarr | no page |
 
 The app is only the control panel. The servers keep running when you close it.
@@ -77,9 +76,9 @@ The app is only the control panel. The servers keep running when you close it.
 - **Linux with systemd**, on a 64-bit Intel or AMD processor
 - **Docker** with the **Compose** plugin
 - **A graphics chip that can encode video.** Check that `ls /dev/dri` lists a `renderD...` file. Almost every Intel or AMD chip from the last ten years works. An NVIDIA card is optional
-- **A [TorBox](https://torbox.app) account**, and its API key
+- **An account at a debrid service**, and its API key: [TorBox](https://torbox.app), [Real-Debrid](https://real-debrid.com), [AllDebrid](https://alldebrid.com), [Premiumize](https://www.premiumize.me) or [Debrid-Link](https://debrid-link.com). You can use several side by side. Only TorBox has been tested with a real account so far; for the others, please open an issue and say how it went
 - **Python 3, `curl`, `jq`, `ffmpeg` and `fontconfig`** for the scripts, and `ufw` if you want the setup to open the firewall
-- About 8 GB of memory (16 GB is comfortable), and 10 GB of disk space for the servers and their settings. Films stay at TorBox
+- About 8 GB of memory (16 GB is comfortable), and 10 GB of disk space for the servers and their settings. Films stay at the debrid service
 
 On Arch:
 
@@ -118,12 +117,13 @@ To make a .deb, .rpm or AppImage, you also need Node.js: `cd app && npx @tauri-a
 ## First-time setup
 Open **Setup** in the app and work from top to bottom. The checks at the top turn green as you go.
 
-1. **Settings.** Enter your TorBox API key (torbox.app, Settings), your [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), and choose the graphics device. Press Save.
-2. **System setup.** This makes `/srv/media`, starts Docker, lets your account use it, and opens ports 8096 and 8000 for your home network. It asks for your password. **Log out and in again afterwards.**
-3. **Configure the services.** This starts the servers, makes the accounts and passwords, and connects the servers to each other. The first time it also downloads them, which can take a while.
-4. **Install the timers**, then turn them on under **Automation**.
-5. **Show passwords** at the bottom of the page gives the sign-ins that were made.
-6. **Add indexers in Prowlarr** (in the app, under Pages). Sonarr and Radarr get them by themselves. If an indexer is blocked by Cloudflare, give it the tag `flaresolverr` or `trawl`, not both.
+1. **Debrid services.** Paste the API key of each service you use and press Connect. Babylon checks the key with the service first.
+2. **Settings.** Enter your [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), and choose the graphics device. Press Save.
+3. **System setup.** This makes `/srv/media`, starts Docker, lets your account use it, and opens ports 8096 and 8000 for your home network. It asks for your password. **Log out and in again afterwards.**
+4. **Configure the services.** This starts the servers, makes the accounts and passwords, and connects the servers to each other. The first time it also downloads them, which can take a while.
+5. **Install the timers**, then turn them on under **Automation**.
+6. **Show passwords** at the bottom of the page gives the sign-ins that were made.
+7. **Add indexers** on the Indexers page. Sonarr and Radarr get them by themselves. If an indexer is blocked by Cloudflare, give it the tag `flaresolverr` or `trawl`, not both.
 
 Without the app, the same steps are:
 
@@ -160,7 +160,7 @@ Closing the app also stops running tasks, but not the servers or the timers.
 
 - **Discover** shows what is popular and what comes out soon, or searches for a title. Labels on the posters say what you already have or asked for.
 - Open a title and press **Request**. For a show, choose the seasons.
-- It is then searched for, added to TorBox, and shown in Jellyfin. A film that is not out yet stays on the list until it is.
+- It is then searched for, added to your debrid service, and shown in Jellyfin. A film that is not out yet stays on the list until it is.
 - **Requests** lists all requests and where they are. You can approve, decline, try again or delete one. Deleting removes only the request, never files.
 
 - **Downloads** shows what Sonarr and Radarr are fetching, how far it is, and why something is stuck. *Try another* deletes a download, blocks that release and looks for a different one. *Remove* deletes the download only; the title stays wanted, so it can be found again later. Both ask first. A download that has received nothing for 15 minutes is marked, because often nobody shares that release any more.
@@ -171,7 +171,10 @@ Closing the app also stops running tasks, but not the servers or the timers.
 Requests go through Seerr, so those made there and here are the same. People without this app can keep using Seerr, signing in with their Jellyfin account.
 Seerr looks at your library once a night, so a title can say "On its way" for some hours after it has arrived.
 
-If it is in TorBox already, use *Preview a show from TorBox* and then *Add a show from TorBox* under Tasks. New TorBox files can take 15 minutes to appear.
+If it is at your debrid service already, use *Preview a show from your debrid files* and then *Add a show from your debrid files* under Tasks. New files can take 10 minutes to appear.
+
+### Several debrid services
+Under **Setup > Debrid services** you can connect, change or disconnect a service at any time, and see until when it is paid. Decypharr restarts for each change, so anything playing from it stops for a moment. After disconnecting a service, films and shows that only it has stop playing until you connect it again.
 
 ### Indexers: where to search
 ![The Indexers page](docs/images/indexers.png)
@@ -215,6 +218,13 @@ Use this computer's address in place of `COMPUTER`; `ip -4 addr` shows it.
 
 IPTV apps keep an old guide for a while. After rebuilding a channel, refresh the playlist in the app.
 
+## Coming from version 0.1.0
+That version showed TorBox files with rclone in `/srv/media/torbox`. Decypharr's folder has them too, so rclone is gone:
+
+    scripts/move-torbox-links.py            # preview
+    scripts/move-torbox-links.py --apply    # move the links; prints how to undo it
+    docker rm -f tv-rclone
+
 ## When something goes wrong
 Start with **Tasks > Health check**, then open **Logs** for the server that looks wrong.
 
@@ -223,7 +233,7 @@ Start with **Tasks > Health check**, then open **Logs** for the server that look
 | "Docker works without sudo" stays red | Log out and in after *System setup*. Check with `docker ps` |
 | The app shows no containers | The project folder under Setup must be the one the containers were started from |
 | A container restarts all the time | Read its log. Most often a port is taken or a folder belongs to another user: compare `PUID` and `PGID` in `.env` with `id` |
-| `/srv/media/torbox` is empty | Check the TorBox key, then restart rclone and read its log |
+| `/srv/media/decypharr/__all__` is empty | Look at Debrid services under Setup, then restart Decypharr and read its log |
 | Films are listed but do not play | Decypharr must be running: the library links to its files |
 | A channel shows an error screen | Follow Tunarr's log while you open the channel. "No device" or "vaapi" means the wrong graphics device: change it under Setup, then in Tunarr's encoding profile. A channel can keep the error screen until everyone has left it |
 | HDR films look grey, or fail | `TUNARR_TONEMAP_ENABLED` in `compose.yaml` converts the colours. On AMD that conversion can fail: use an NVIDIA profile for channels with HDR films, or leave those films out |
@@ -246,7 +256,7 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 
 | Name | Meaning |
 |---|---|
-| `TORBOX_API_KEY` | Your TorBox key |
+| `TORBOX_API_KEY`, `REALDEBRID_API_KEY`, `ALLDEBRID_API_KEY`, `PREMIUMIZE_API_KEY`, `DEBRIDLINK_API_KEY` | Your debrid keys, at least one. Setup writes them; after the first start, change them there and not here |
 | `TZ` | Time zone, such as `Europe/Lisbon` |
 | `PUID`, `PGID` | The user and group that own the files: `id -u`, `id -g` |
 | `RENDER_DEVICE`, `RENDER_GID` | The graphics device, and the group that may use it |
@@ -258,7 +268,7 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 | `channels/NAME.json` | Your channels |
 | `catalog.local.json` | Your own buttons and pages in the app |
 | `compose.override.yaml` | Your own changes to the containers |
-| `config/movies.json` | Films to link by hand: `{"Title (Year)": "path inside /srv/media/torbox"}` |
+| `config/movies.json` | Films to link by hand: `{"Title (Year)": "path inside /srv/media/decypharr/__all__"}` |
 
 **A button for your own script.** Make `catalog.local.json`; no rebuild is needed, only a restart of the app:
 
@@ -287,7 +297,7 @@ The containers and the backup timer have names that start with `tv-`.
 ## For developers
 
     app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
-    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, prowlarr.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
+    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, debrid.rs, prowlarr.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
     app/src-tauri/capabilities/   which window may use which command
     catalog.json            services, tasks and timers the app shows
     channels/examples/      starting points for new channels

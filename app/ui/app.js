@@ -74,7 +74,7 @@ function state(c, code, hasPage) {
 }
 async function action(s, what) {
   if (what !== 'start') {
-    const who = watching && ['tunarr', 'jellyfin', 'rclone', 'decypharr'].includes(s.id) ? ` ${watching === 1 ? '1 person is' : watching + ' people are'} watching a channel now.` : '';
+    const who = watching && ['tunarr', 'jellyfin', 'decypharr'].includes(s.id) ? ` ${watching === 1 ? '1 person is' : watching + ' people are'} watching a channel now.` : '';
     if (!await ask(`${what === 'stop' ? 'Stop' : 'Restart'} ${s.name}?${who}`)) return;
   }
   busy.add(s.id); drawContainers();
@@ -186,19 +186,44 @@ async function loadTimers() {
   }));
 }
 
+// ---- debrid services
+async function loadDebrids() {
+  if ($('#debrids').contains(document.activeElement) && document.activeElement.value) return; // someone is typing a key
+  const list = await attempt('debrids', () => invoke('debrids')); if (list) $('#debrids').replaceChildren(...list.map(debridRow));
+}
+function debridRow(s) {
+  const input = el('input', { type: 'password', name: 'key', autocomplete: 'off', required: true, placeholder: `Key from ${s.page}` }); input.setAttribute('aria-label', `${s.name} API key`);
+  const problem = el('small', { className: 'why' }), send = el('button', { textContent: 'Connect' }), form = el('form', { className: 'row', hidden: s.connected }, input, send);
+  const restart = `Decypharr restarts for this, so anything playing from it stops for a moment.${watching ? ` ${watching === 1 ? 'Someone is' : watching + ' people are'} watching a channel now.` : ''}`;
+  form.onsubmit = async e => {
+    e.preventDefault(); if (!await ask(`Connect ${s.name}? ${restart}`)) return;
+    send.disabled = true; send.textContent = 'Checking…'; problem.textContent = '';
+    try { await invoke('connect_debrid', { id: s.id, key: input.value }); input.value = ''; input.blur(); await loadDebrids(); } catch (x) { problem.textContent = x; }
+    send.disabled = false; send.textContent = 'Connect';
+  };
+  const row = el('div', { className: 'row' });
+  if (s.connected) row.append(el('button', { textContent: 'Change key', onclick: () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); } }), el('button', { textContent: 'Disconnect', onclick: async () => {
+    if (!await ask(`Disconnect ${s.name}? Films and shows that only it has stop playing until you connect it again. ${restart}`)) return;
+    await attempt('debrid', () => invoke('disconnect_debrid', { id: s.id })); loadDebrids();
+  } }));
+  const until = s.account?.until && new Date(s.account.until), days = until && (until - Date.now()) / 86400000;
+  const [cls, text] = !s.connected ? ['', 'Not connected'] : s.problem ? ['bad', s.problem] : !s.account.paid ? ['bad', 'Connected, but the account has no paid plan'] : [days != null && days < 7 ? 'warn' : 'good', 'Connected' + (until ? `, paid until ${until.toLocaleDateString()}` : '')];
+  return el('div', { className: 'request plain' }, el('div', {}, el('b', { textContent: s.name }), el('div', {}, el('span', { className: 'dot ' + cls, textContent: text })), form, problem), row);
+}
+
 // ---- setup
 async function loadSetup() {
+  loadDebrids();
   const s = await attempt('setup', () => invoke('setup_checks')); if (!s) return;
   $('#checks').replaceChildren(...s.checks.map(c => el('li', {}, el('span', { className: 'dot ' + (c.ok ? 'good' : 'bad'), textContent: c.ok ? `${c.name}: OK` : `${c.name}: ${c.help}` }))));
   const f = $('#settings'); if (f.contains(document.activeElement)) return;
-  f.TORBOX_API_KEY.placeholder = s.values.TORBOX_API_KEY ? 'Saved. Type to replace it' : 'From torbox.app, Settings';
   f.TZ.value = s.values.TZ || '';
   f.RENDER_DEVICE.replaceChildren(el('option', { value: '', textContent: 'Default (/dev/dri/renderD129)' }), ...s.render_devices.map(d => el('option', { value: d, textContent: d })));
   f.RENDER_DEVICE.value = s.values.RENDER_DEVICE || '';
 }
 $('#settings').onsubmit = async e => {
   e.preventDefault(); const f = e.target, ok = await attempt('setup', async () => { await invoke('save_settings', { values: Object.fromEntries(new FormData(f)) }); return true; });
-  if (ok) { f.TORBOX_API_KEY.value = ''; document.activeElement?.blur(); loadSetup(); }
+  if (ok) { document.activeElement?.blur(); loadSetup(); }
 };
 $('#folder').onsubmit = async e => { e.preventDefault(); if (await attempt('folder', async () => { await invoke('set_project_dir', { dir: e.target.dir.value }); return true; })) start(); };
 $('#showlogins').onclick = async e => {

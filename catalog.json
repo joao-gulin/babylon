@@ -45,16 +45,9 @@
   {
    "id": "decypharr",
    "name": "Decypharr",
-   "about": "Sends downloads to TorBox",
+   "about": "Sends downloads to your debrid services and shows their files",
    "url": "http://localhost:8282",
    "health": "/"
-  },
-  {
-   "id": "rclone",
-   "name": "rclone",
-   "about": "Shows TorBox files in /srv/media/torbox",
-   "url": null,
-   "health": null
   },
   {
    "id": "flaresolverr",
@@ -107,7 +100,7 @@
   {
    "id": "link-preview",
    "group": "Library",
-   "name": "Preview a show from TorBox",
+   "name": "Preview a show from your debrid files",
    "about": "Lists what would be linked. Changes nothing.",
    "command": [
     "scripts/link-show.py",
@@ -121,15 +114,15 @@
     },
     {
      "id": "folder",
-     "label": "Folder in /srv/media/torbox",
-     "default": "/srv/media/torbox/"
+     "label": "Folder in /srv/media/decypharr/__all__",
+     "default": "/srv/media/decypharr/__all__/"
     }
    ]
   },
   {
    "id": "link-apply",
    "group": "Library",
-   "name": "Add a show from TorBox",
+   "name": "Add a show from your debrid files",
    "about": "Links the folder into the library. Preview it first, then scan the library in Jellyfin.",
    "command": [
     "scripts/link-show.py",
@@ -144,8 +137,8 @@
     },
     {
      "id": "folder",
-     "label": "Folder in /srv/media/torbox",
-     "default": "/srv/media/torbox/"
+     "label": "Folder in /srv/media/decypharr/__all__",
+     "default": "/srv/media/decypharr/__all__/"
     }
    ]
   },

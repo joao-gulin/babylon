@@ -18,12 +18,14 @@ def config():
     for d in (C+'/decypharr',P+'/cache/decypharr',M+'/decypharr',M+'/downloads/sonarr'): os.makedirs(d,exist_ok=True)
     os.chmod(C+'/decypharr',0o700)
     if os.path.exists(C+'/decypharr/config.json'): print('config exists, left alone'); return
-    tb=re.search(r'^TORBOX_API_KEY=["\']?([^"\'\s]+)',open(P+'/.env').read(),re.M)[1]
+    env=dict(re.findall(r'^([A-Z]+)_API_KEY=["\']?([^"\'\s]+)',open(P+'/.env').read(),re.M))
+    debrids=[{'provider':s,'name':s,'api_key':env[s.upper()],'download_uncached':True} for s in ('torbox','realdebrid','alldebrid','premiumize','debridlink') if s.upper() in env]
+    if not debrids: raise SystemExit('Connect a debrid service first: Setup in the app, or a key in .env')
     if 'decypharr_token' not in lg: lg['decypharr_token']=secrets.token_hex(32); private(C+'/logins.json',lg)
     private(C+'/decypharr/auth.json',{'api_token':lg['decypharr_token'],'token_only':True})
     private(C+'/decypharr/config.json',{'use_auth':True,'hearsay':{'disabled':True,'participate':False,'publish':False},  # no public peer network
         'enable_webdav_auth':True,'log_level':'info',
-        'debrids':[{'provider':'torbox','name':'torbox','api_key':tb,'download_uncached':True}],
+        'debrids':debrids,
         'arrs':[{'name':'sonarr','host':'http://sonarr:8989','token':key,'download_uncached':True}],
         'download_folder':M+'/downloads','categories':['sonarr'],'default_download_action':'symlink',
         'mount':{'type':'dfs','mount_path':M+'/decypharr','dfs':{'cache_dir':'/cache/dfs','disk_cache_size':'40GB','cache_expiry':'72h','uid':1000,'gid':1000,'umask':'022'}}})

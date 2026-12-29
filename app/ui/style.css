@@ -90,6 +90,8 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 .show.on{background:var(--track)}.nowline{position:absolute;top:0;bottom:0;width:2px;background:var(--bad);pointer-events:none}
 #program{width:min(480px,92vw)}#program h2{margin:0;font-size:18px}#program p{margin:8px 0}#program .about{max-height:40vh;overflow:auto}
 
+/* debrid */
+#debrids .request form{margin-top:7px;max-width:520px}#debrids .request>div:first-child>small:empty{display:none}
 /* indexers */
 #indexer .fields{display:grid;gap:11px}#indexer .fields p{margin:0;white-space:pre-line;font-size:13px}#indexer label.check{display:flex;color:var(--ink);font-size:14px}#indexer details{display:grid}#indexer details>*{margin-top:10px}#indexer summary{cursor:pointer}
 .request.plain{grid-template-columns:1fr auto}

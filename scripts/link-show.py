@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Link a TorBox folder into the library. Previews unless --apply is given.
-Usage: link-show.py "Show (Year)" "/srv/media/torbox/Folder" [more folders] [--apply]"""
+"""Link a folder from your debrid files into the library. Previews unless --apply is given.
+Usage: link-show.py "Show (Year)" "/srv/media/decypharr/__all__/Folder" [more folders] [--apply]"""
 import argparse, os, re, sys
 VID={'.mkv','.mp4','.avi','.m4v','.ts','.mov','.webm'}; SUB={'.srt','.ass','.vtt','.sub'}
 EP=re.compile(r'[Ss](\d{1,2})[ ._-]*[Ee](\d{1,3})(?:-?[Ee](\d{1,3}))?|(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)')
