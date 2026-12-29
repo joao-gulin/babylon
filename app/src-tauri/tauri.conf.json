@@ -8,7 +8,7 @@
     "withGlobalTauri": true,
     "windows": [{ "label": "main", "title": "Babylon", "width": 1180, "height": 780, "minWidth": 720, "minHeight": 480 }],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.tmdb.org; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: cover: https://image.tmdb.org; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'"
     }
   },
   "bundle": {

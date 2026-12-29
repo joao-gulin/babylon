@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod catalog;
 mod channels;
+mod arr;
 mod seerr;
 mod settings;
 mod system;
@@ -160,6 +161,58 @@ fn requests(app: State<App>, filter: String, skip: u64) -> Answer<seerr::Request
 #[tauri::command(async)]
 fn request_action(app: State<App>, id: u64, action: String) -> Answer<()> {
     app.seerr()?.request_action(id, &action)
+}
+
+impl App {
+    fn arr(&self, app: &str) -> Result<arr::Arr, String> {
+        let address = self.service(arr::app_name(app)?)?.url.ok_or(format!("{app} has no address in catalog.json"))?;
+        arr::Arr::new(&self.root()?, app, &address)
+    }
+    fn arrs(&self) -> Vec<Result<arr::Arr, String>> {
+        vec![self.arr("sonarr"), self.arr("radarr")]
+    }
+}
+
+#[tauri::command(async)]
+fn downloads(app: State<App>) -> arr::Both<arr::Download> {
+    arr::both(app.arrs(), arr::Arr::downloads)
+}
+
+/// action: remove, or replace to look for another release
+#[tauri::command(async)]
+fn download_action(app: State<App>, service: String, id: u64, action: String) -> Answer<()> {
+    app.arr(&service)?.download_action(id, &action)
+}
+
+/// Every film and show Sonarr and Radarr know
+#[tauri::command(async)]
+fn titles(app: State<App>) -> arr::Both<arr::Title> {
+    arr::both(app.arrs(), arr::Arr::titles)
+}
+
+#[tauri::command(async)]
+fn search_missing(app: State<App>, service: String, id: u64) -> Answer<()> {
+    app.arr(&service)?.search(id)
+}
+
+#[tauri::command(async)]
+fn coming(app: State<App>, from: String, to: String) -> arr::Both<arr::Coming> {
+    arr::both(app.arrs(), |a| a.coming(&from, &to))
+}
+
+/// Pictures for the main window only, read from Sonarr's and Radarr's own folders
+fn cover(ctx: tauri::UriSchemeContext<'_, tauri::Wry>, request: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    let picture = (ctx.webview_label() == "main").then(|| ctx.app_handle().state::<App>().root().ok()).flatten()
+        .and_then(|root| std::fs::read(arr::poster(&root, request.uri().path())?).ok());
+    let mut answer = tauri::http::Response::new(vec![]);
+    match picture {
+        Some(bytes) => {
+            answer.headers_mut().insert("Content-Type", tauri::http::HeaderValue::from_static("image/jpeg"));
+            *answer.body_mut() = bytes;
+        }
+        None => *answer.status_mut() = tauri::http::StatusCode::NOT_FOUND,
+    }
+    answer
 }
 
 #[derive(Clone, Serialize)]
@@ -398,6 +451,7 @@ fn logins(app: State<App>) -> Answer<HashMap<String, String>> {
 
 fn main() {
     tauri::Builder::default()
+        .register_uri_scheme_protocol("cover", cover)
         .manage(App::default())
         .setup(|app| {
             let saved = saved_dir(app.handle())?;
@@ -414,7 +468,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             project_info, set_project_dir, catalog, containers, stats, health, host, container_action,
             open_service, run_task, stop_task, timers, timer_action, setup_checks,
-            save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action
+            save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action,
+            downloads, download_action, titles, search_missing, coming
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start")

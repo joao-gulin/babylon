@@ -27,15 +27,21 @@
     </table></div>
   </section>
   <section id="media" hidden>
-    <div class="tabs" role="tablist"><button role="tab" data-tab="discover" aria-selected="true">Discover</button><button role="tab" data-tab="requests" aria-selected="false">Requests</button></div>
+    <div class="tabs" role="tablist"><button role="tab" data-tab="discover" aria-selected="true">Discover</button><button role="tab" data-tab="requests" aria-selected="false">Requests</button><button role="tab" data-tab="downloads" aria-selected="false">Downloads</button><button role="tab" data-tab="titles" aria-selected="false">My library</button></div>
     <div id="tab-discover">
       <form id="search" class="row"><input type="search" name="q" placeholder="Search for a film or show" aria-label="Search for a film or show"><button>Search</button></form>
       <div id="lists" class="row"><button data-list="trending">Popular now</button><button data-list="movies">Films</button><button data-list="shows">Shows</button><button data-list="soon">Coming soon</button></div>
-      <div id="posters"></div><p class="center"><button id="moreposters" hidden>Show more</button></p>
+      <div id="posters" class="posters"></div><p class="center"><button id="moreposters" hidden>Show more</button></p>
     </div>
     <div id="tab-requests" hidden>
       <div id="filters" class="row"><button data-filter="all">All</button><button data-filter="pending">Waiting for approval</button><button data-filter="processing">On their way</button><button data-filter="available">Available</button><button data-filter="failed">Failed</button></div>
       <p id="requestcount" class="muted"></p><div id="requestlist"></div><p class="center"><button id="morerequests" hidden>Show more</button></p>
+    </div>
+    <div id="tab-downloads" hidden><p id="downloadcount" class="muted"></p><div id="downloadlist"></div></div>
+    <div id="tab-titles" hidden>
+      <div class="row"><input id="titlefilter" type="search" placeholder="Find in your library" aria-label="Find in your library"><select id="titlekind" aria-label="Kind"><option value="">Films and shows</option><option value="radarr">Films</option><option value="sonarr">Shows</option></select></div>
+      <div id="states" class="row"><button data-state="all">All</button><button data-state="missing">Missing</button><button data-state="waiting">Not out yet</button><button data-state="coming">Calendar</button></div>
+      <p id="titlecount" class="muted"></p><div id="owned" class="posters"></div><div id="cominglist"></div>
     </div>
   </section>
   <section id="channels" hidden>
@@ -74,7 +80,7 @@
   </section>
 </main>
 <dialog id="output"><header><h2></h2><span class="muted"></span></header><pre tabindex="0"></pre><footer><button class="danger" id="stop">Stop</button><button id="close">Close</button></footer></dialog>
-<dialog id="title"><div class="titlebox"></div><p class="problem" role="alert"></p><footer><button id="titleclose">Close</button><button id="titlerequest" class="primary">Request</button></footer></dialog>
+<dialog id="title"><div class="titlebox"></div><div id="titleextra"></div><p class="problem" role="alert"></p><footer><button id="titleclose">Close</button><button id="titlerequest" class="primary">Request</button></footer></dialog>
 <dialog id="editor"><form><h2></h2><div class="fields"></div><p class="problem" role="alert"></p><footer><button type="button" id="editcancel">Cancel</button><button class="primary">Save</button></footer></form></dialog>
 <dialog id="ask"><p></p><form method="dialog"><button value="">Cancel</button><button value="yes" class="primary">Continue</button></form></dialog>
 <div id="tip" role="tooltip" hidden></div>

@@ -1,5 +1,5 @@
 //! Finding and requesting films and shows through Seerr. Its key stays here: the page never sees it.
-use crate::system::{http, Reply};
+use crate::system::api;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{fs, path::Path, thread};
@@ -105,10 +105,7 @@ impl Seerr {
     }
 
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-        let body = body.map(|b| b.to_string());
-        let Reply { code, body } = http(method, &format!("{}{path}", self.base), &[("X-Api-Key", &self.key)], body.as_deref(), 30)
-            .ok_or("Seerr does not answer")?;
-        let value: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        let (code, value) = api("Seerr", method, &format!("{}{path}", self.base), &self.key, body)?;
         // 202: Seerr understood, but there was nothing to request
         if !(200..300).contains(&code) || code == 202 {
             let why = value["message"].as_str().unwrap_or("no reason given");
@@ -207,33 +204,12 @@ impl Seerr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{io::{Read, Write}, net::TcpListener, sync::mpsc};
+    use std::sync::mpsc;
 
     /// A pretend Seerr that gives one answer and hands back what it was sent
     fn pretend(code: u16, answer: &str) -> (Seerr, mpsc::Receiver<String>) {
-        let server = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/api/v1", server.local_addr().unwrap());
-        let (tell, heard) = mpsc::channel();
-        let answer = format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\n\r\n{answer}", answer.len());
-        thread::spawn(move || {
-            let (mut c, _) = server.accept().unwrap();
-            let mut got = Vec::new();
-            let mut part = [0; 4096];
-            loop {
-                let n = c.read(&mut part).unwrap();
-                got.extend(&part[..n]);
-                let t = String::from_utf8_lossy(&got).to_string();
-                if let Some((head, body)) = t.split_once("\r\n\r\n") {
-                    let want = head.lines().find_map(|l| l.strip_prefix("Content-Length: ")).map_or(0, |l| l.parse().unwrap());
-                    if n == 0 || body.len() >= want {
-                        break;
-                    }
-                }
-            }
-            c.write_all(answer.as_bytes()).unwrap();
-            tell.send(String::from_utf8(got).unwrap()).unwrap();
-        });
-        (Seerr { base, key: "secret-key".into() }, heard)
+        let (base, heard) = crate::system::pretend(code, answer);
+        (Seerr { base: base + "/api/v1", key: "secret-key".into() }, heard)
     }
 
     #[test]

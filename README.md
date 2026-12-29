@@ -34,7 +34,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 | Page | What you do there |
 |---|---|
 | **Dashboard** | See processor and memory use of every container, heat, disk, battery, graphics card, and how many people are watching. Start, stop and restart containers |
-| **Library** | Search for films and shows, request them, and follow every request |
+| **Library** | Search for films and shows, request them, follow requests and downloads, and see what you have and what is missing |
 | **Channels** | Design TV channels: which shows or films, how often, when the breaks come and what fills them |
 | **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |
 | **Tasks** | Run the included scripts with a button and read their output: backup, health check, adding shows, preparing commercials |
@@ -161,7 +161,12 @@ Closing the app also stops running tasks, but not the servers or the timers.
 - It is then searched for, added to TorBox, and shown in Jellyfin. A film that is not out yet stays on the list until it is.
 - **Requests** lists all requests and where they are. You can approve, decline, try again or delete one. Deleting removes only the request, never files.
 
-All of this goes through Seerr, so requests made there and here are the same. People without this app can keep using Seerr, signing in with their Jellyfin account.
+- **Downloads** shows what Sonarr and Radarr are fetching, how far it is, and why something is stuck. *Try another* deletes a download, blocks that release and looks for a different one. *Remove* deletes the download only; the title stays wanted, so it can be found again later. Both ask first.
+- **My library** lists every film and show, with filters for what is missing or not out yet. Open a title to search again for what is missing. **Calendar** shows what comes out in the next 90 days.
+
+![The Downloads tab](docs/images/downloads.png)
+
+Requests go through Seerr, so those made there and here are the same. People without this app can keep using Seerr, signing in with their Jellyfin account.
 Seerr looks at your library once a night, so a title can say "On its way" for some hours after it has arrived.
 
 If it is in TorBox already, use *Preview a show from TorBox* and then *Add a show from TorBox* under Tasks. New TorBox files can take 15 minutes to appear.
@@ -255,13 +260,13 @@ The containers and the backup timer have names that start with `tv-`.
 - `.env`, `config/` and `backups/` hold your keys and passwords. Never share them.
 - Pages such as Sonarr open in windows that cannot use the app's commands, so a bad page cannot control Docker. What you type into a task goes to the script as one argument, never to a shell.
 - The app runs what `catalog.json` and `catalog.local.json` list. Read a change to them as you would read a script.
-- Babylon has no tracking and no server of its own. The Library page loads posters from [TMDB](https://www.themoviedb.org), so TMDB sees your address and which posters are shown, as with Seerr's own page. The servers contact the services they need.
-- The app reads Seerr's key from `config/` and uses it only to talk to your Seerr. The page never gets the key.
+- Babylon has no tracking and no server of its own. The Library page loads posters under Discover and Requests, and in a title's window, from [TMDB](https://www.themoviedb.org), so TMDB sees your address and which posters are shown, as with Seerr's own page. Downloads and My library use the pictures Sonarr and Radarr already keep on your computer. The servers contact the services they need.
+- The app reads the keys of Seerr, Sonarr and Radarr from `config/` and uses each only to talk to that service. The page never gets them.
 
 ## For developers
 
     app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
-    app/src-tauri/src/      main.rs (commands), catalog.rs, channels.rs, seerr.rs, settings.rs, system.rs
+    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, seerr.rs, settings.rs, system.rs
     app/src-tauri/capabilities/   which window may use which command
     catalog.json            services, tasks and timers the app shows
     channels/examples/      starting points for new channels

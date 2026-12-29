@@ -118,6 +118,47 @@ pub fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str
     Some(Reply { code, body })
 }
 
+/// Call to a service that answers in JSON. An empty answer becomes null.
+pub fn api(name: &str, method: &str, url: &str, key: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+    let body = body.map(|b| b.to_string());
+    let Reply { code, body } = http(method, url, &[("X-Api-Key", key)], body.as_deref(), 30).ok_or(format!("{name} does not answer"))?;
+    match serde_json::from_str(&body) {
+        Ok(value) => Ok((code, value)),
+        // Without this, an answer cut off by the time limit would look like an empty list
+        Err(_) if (200..300).contains(&code) && !body.trim().is_empty() => Err(format!("{name}'s answer was not complete. Try again.")),
+        Err(_) => Ok((code, Value::Null)),
+    }
+}
+
+/// A pretend service for tests: gives one answer and hands back what it was sent
+#[cfg(test)]
+pub fn pretend(code: u16, answer: &str) -> (String, std::sync::mpsc::Receiver<String>) {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.local_addr().unwrap());
+    let (tell, heard) = std::sync::mpsc::channel();
+    let answer = format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\n\r\n{answer}", answer.len());
+    std::thread::spawn(move || {
+        let (mut c, _) = server.accept().unwrap();
+        let mut got = Vec::new();
+        let mut part = [0; 4096];
+        loop {
+            let n = c.read(&mut part).unwrap();
+            got.extend(&part[..n]);
+            let t = String::from_utf8_lossy(&got).to_string();
+            if let Some((head, body)) = t.split_once("\r\n\r\n") {
+                let want = head.lines().find_map(|l| l.strip_prefix("Content-Length: ")).map_or(0, |l| l.parse().unwrap());
+                if n == 0 || body.len() >= want {
+                    break;
+                }
+            }
+        }
+        c.write_all(answer.as_bytes()).unwrap();
+        // The test may not care what was sent
+        let _ = tell.send(String::from_utf8(got).unwrap());
+    });
+    (base, heard)
+}
+
 pub fn get(url: &str) -> Option<(u16, String)> {
     http("GET", url, &[], None, 5).map(|r| (r.code, r.body))
 }
