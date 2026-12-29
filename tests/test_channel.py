@@ -190,6 +190,18 @@ class KeepingDays(unittest.TestCase):
         self.assertEqual(keep(125, 200, 'acd'), (None, ''))
         self.assertEqual(keep(50, 90), (None, ''))
 
+    def test_uneven_films_keep_their_time(self):
+        # b follows a without a break, 3 before the round time; Tunarr drops the seconds of a start that is not round
+        lineup = self.film('a', rest=6) + self.film('b', rest=12) + self.film('c', rest=5)
+        start, found = ch.programme.kept(lineup, 100, 120, 121, set('abc'), 10)
+        self.assertEqual(start, 110)
+        times = dict((f, t) for t, f in ch.airings([x for p in found for x in p], start))
+        self.assertEqual(times, {'b': 117})
+        self.assertEqual(start + sum(x['duration'] for p in found for x in p), 140)
+        start, found = ch.programme.kept(lineup, 100, 120, 145, set('abc'), 10)
+        self.assertEqual((start + sum(x['duration'] for p in found for x in p)) % 10, 0)  # c ends at 156: the rest is filled
+        self.assertEqual([f for _, f in ch.airings([x for p in found for x in p], start)], ['b', 'c'])
+
     def test_last_shown_when_the_schedule_runs_again(self):
         lineup = [{'type': 'content', 'id': 'a', 'duration': 10}, {'type': 'content', 'id': 'b', 'duration': 10}]
         self.assertEqual(ch.last_shown(lineup, 100, 105), {'a': 100})

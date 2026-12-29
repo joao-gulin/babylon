@@ -125,9 +125,18 @@ def kept(lineup, start, now, until, films, grid):
         if any(shown(x) and x['id'] not in films for x in piece):
             break
         out.append((begin, piece))
-    while out and (out[-1][0] + sum(x['duration'] for x in out[-1][1])) % grid:
-        out.pop()  # what comes next must start on a round time
-    return (out[0][0], [p for _, p in out]) if out else (None, [])
+    if not out:
+        return None, []
+    # A film can follow the one before without a break, a few seconds off the round time. Tunarr drops the seconds of a channel's start,
+    # which would move everything, so the schedule begins and ends on a round time and the seconds between are filled.
+    (begin, first), (at, last) = out[0], out[-1]
+    early, rest = begin % grid, -(at + sum(x['duration'] for x in last)) % grid
+    found = [p for _, p in out]
+    if rest:
+        found[-1] = found[-1] + [{'type': 'flex', 'duration': rest}]
+    if early:
+        found[0] = [{'type': 'flex', 'duration': early}] + found[0]
+    return begin - early, found
 
 
 def plan(films, items, fits, start, end, gap, before, rng=random):
