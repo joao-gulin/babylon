@@ -1,0 +1,6 @@
+[Unit]
+Description=Babylon: put replaced files on the channels
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=@ROOT@/scripts/channel.py repair

@@ -272,7 +272,7 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 - **Restore:** `docker compose down`, unpack the archive over the project folder (`tar --zstd -xf backups/NAME.tar.zst`), then `docker compose up -d`.
 - **Update the servers:** change the version numbers in `compose.yaml`, then run *Start everything*. Make a backup first, and read the server's release notes.
 - **Update Babylon:** `git pull`, then build again. Your own files are not touched: git ignores them.
-- **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer babylon-episodes.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
+- **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer babylon-repair.timer babylon-episodes.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
 
 ## Use it from an AI assistant
 Babylon is also an MCP server, so Claude and other assistants can check on your station, request titles, and design channels and automations. **[docs/mcp.md](docs/mcp.md)** shows how to connect it, and what it can and cannot do.

@@ -507,6 +507,11 @@
    "id": "babylon-episodes",
    "name": "Search missing episodes one by one",
    "about": "Every 15 minutes: when the search for a whole season left episodes missing, searches those, 10 at a time."
+  },
+  {
+   "id": "babylon-repair",
+   "name": "Put replaced files on the channels",
+   "about": "Every 15 minutes: when a film or an episode got a better file, the schedules take the new one. Start times stay."
   }
  ]
 }

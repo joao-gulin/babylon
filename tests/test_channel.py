@@ -127,6 +127,52 @@ class NoEpisodeTooSoon(unittest.TestCase):
         self.assertEqual(self.run_it('xx', {'S': {'a': 20}}, [['S']], 60)[0], ['x', 'x'])
 
 
+class ReplacedFiles(unittest.TestCase):
+    M = ch.MINUTE
+
+    def lineup(self):
+        one = NoEpisodeTooSoon().one
+        return [x for n in 'aba' for x in one(n)]
+
+    def swap(self, length, lineup=None):
+        old = lineup or self.lineup()
+        new, count, left = ch.repeats.replace(old, {'a': ('A', length)})
+        self.assertEqual([t for t, _ in ch.airings(new, 0)], [t for t, _ in ch.airings(old, 0)])
+        self.assertEqual(sum(x['duration'] for x in new), sum(x['duration'] for x in old))
+        return new, count, left
+
+    def test_same_shorter_and_longer(self):
+        for length in (20 * self.M, 20 * self.M + 40, 15 * self.M, 22 * self.M):
+            new, count, left = self.swap(length)
+            self.assertEqual(([i for _, i in ch.airings(new, 0)], count, left), (['A', 'b', 'A'], 2, set()))
+            self.assertEqual(sum(x['duration'] for x in new if x.get('id') == 'A'), 2 * length)
+
+    def test_too_long_stays(self):
+        old = self.lineup()
+        self.assertEqual(self.swap(90 * self.M, old), (old, 0, {'a'}))
+
+    def test_no_break_left(self):
+        old = self.lineup()
+        room = sum(x['duration'] for x in old if x['type'] == 'flex') // 3
+        new, count, _ = self.swap(20 * self.M + room)
+        self.assertEqual(count, 2)
+        self.assertTrue(all(x['duration'] > 0 for x in new))
+
+    def test_a_showing_without_its_beginning_stays(self):
+        old = self.lineup()[2:]
+        new, count, left = self.swap(20 * self.M, old)
+        self.assertEqual((new[0]['id'], count, left), ('a', 1, {'a'}))
+
+    def test_the_same_title(self):
+        p = lambda uuid, length, *ids, **kw: {'uuid': uuid, 'type': 'movie', 'duration': length, 'identifiers': [{'type': t, 'id': i} for t, i in ids], **kw}
+        old = p('old', 100, ('jellyfin', 'x'), ('tmdb', '7'))
+        library = [old, p('other', 100, ('jellyfin', 'x'), ('tmdb', '8')), p('long', 150, ('tmdb', '7')), p('near', 101, ('tmdb', '7')), {**p('show', 100, ('tmdb', '7')), 'type': 'episode'}]
+        self.assertEqual(ch.replaced(old, library)['uuid'], 'near')
+        self.assertIsNone(ch.replaced(p('new', 100, ('jellyfin', 'x')), library))
+        episode = {**p('e', 20, ('tvdb', '5')), 'type': 'episode', 'episodeNumber': 1}
+        self.assertIsNone(ch.replaced(episode, [{**episode, 'uuid': 'f', 'episodeNumber': 2}]))
+
+
 class OneChannelPerFilm(unittest.TestCase):
     def film(self, title, year, genres, **fact):
         p = {'uuid': title, 'title': title, 'year': year, 'genres': [{'name': g} for g in genres]}

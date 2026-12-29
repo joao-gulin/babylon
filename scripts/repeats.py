@@ -8,14 +8,14 @@ def is_programme(x):
     return x['type'] in ('content', 'custom')
 
 
-def refit(block, episode, length):
+def refit(block, episode, length, loose=False):
     """This piece of the schedule (a programme with its breaks) with another episode. It stays as long as it was; the breaks take the difference.
-    None when that would make the breaks much shorter or longer."""
+    None when that would make the breaks much shorter or longer; loose: only when it does not fit at all."""
     parts = [x for x in block if is_programme(x)]
     flex = sum(x['duration'] for x in block if x['type'] == 'flex')
     before = sum(x['duration'] for x in parts)
     room = flex - (length - before)
-    if length != before and not max(60000, flex * .5) <= room <= flex + 240000:
+    if length != before and not (flex and 0 <= room if loose else max(60000, flex * .5) <= room <= flex + 240000):
         return None
     out, at, used, left = [], 0, 0, room
     flexes = [i for i, x in enumerate(block) if x['type'] == 'flex']
@@ -33,7 +33,26 @@ def refit(block, episode, length):
             x['duration'] = left if i == flexes[-1] else round(x['duration'] / flex * room)
             left -= x['duration']
         out.append(x)
-    return out
+    return [x for x in out if x['type'] != 'flex' or x['duration']]
+
+
+def replace(lineup, swaps):
+    """Files that were replaced got a new id. swaps: old id -> (new id, length). Every showing stays in its own piece of the schedule, so nothing else moves.
+    Gives back the lineup, how many showings changed, and the old ids that did not fit somewhere."""
+    shown = [i for i, x in enumerate(lineup) if is_programme(x)]
+    begins = [i for k, i in enumerate(shown) if not lineup[i].get('startOffsetMs') or not k or lineup[shown[k - 1]]['id'] != lineup[i]['id']]
+    out, count, left = lineup[:begins[0]] if begins else list(lineup), 0, set()
+    for i, end in zip(begins, begins[1:] + [len(lineup)]):
+        block, old = lineup[i:end], lineup[i]['id']
+        if old in swaps:
+            # A showing without its beginning cannot be measured
+            new = None if block[0].get('startOffsetMs') else refit(block, *swaps[old], loose=True)
+            if new:
+                block, count = new, count + 1
+            else:
+                left.add(old)
+        out += block
+    return out, count, left
 
 
 def spread(lineup, start, begin, shows, groups, gap, last, rng=random):

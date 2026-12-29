@@ -14,6 +14,7 @@
   channel.py adopt NUMBER          write a settings file for a channel that is in Tunarr already; changes nothing there
   channel.py check [NAME] [--json]   repeats, wrong start times and other faults in what is on now, on one or all channels; changes nothing
   channel.py spread NAME           apply "repeat_after_hours" to the schedule that is on, for a channel with shows; start times stay
+  channel.py repair [try]          files that were replaced: put the new ones in the schedules of all channels; start times stay. try changes nothing
   channel.py restore NAME          put an adopted channel back as it was before its first rebuild
   channel.py try                   what other settings of a film channel would do: {id, settings} on its input, JSON back
   channel.py scan                  let Tunarr read new shows and films from the library
@@ -927,7 +928,103 @@ def spread(c):
     api('POST', '/xmltv/refresh')
 
 
+IDS = ('tmdb', 'imdb', 'tvdb')
+
+
+def replaced(old, library):
+    """The film or episode in the library that is the same as old, which lost its file. None when there is none, or when it is not certain."""
+    known = lambda p: {(i['type'], str(i['id'])) for i in p.get('identifiers') or [] if i.get('type') in IDS and i.get('id')}
+    mine = known(old)
+    same = [p for p in library if p['type'] == old.get('type') and p['uuid'] != old['uuid'] and mine & known(p)
+            and (p['type'] != 'episode' or p.get('episodeNumber') == old.get('episodeNumber'))]
+    return min(same, key=lambda p: abs(p['duration'] - (old.get('duration') or 0)), default=None)
+
+
+def jellyfin_ids():
+    """{id: its TMDB, IMDb and TVDB numbers} of every film and episode Jellyfin has now, or None when it does not say. Tunarr hears of a new file only at its next scan."""
+    try:
+        key = json.load(open(f'{ROOT}/config/logins.json'))['jellyfin_api_key']
+        request = urllib.request.Request(os.environ.get('JELLYFIN_URL', 'http://localhost:8096').rstrip('/') + '/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=ProviderIds',
+                                         headers={'Authorization': f'MediaBrowser Token="{key}"'})
+        items = json.loads(urllib.request.urlopen(request, timeout=60).read())['Items']
+    except (OSError, ValueError, KeyError):
+        return None
+    return {i['Id'].replace('-', '').lower(): {(k.lower(), str(v)) for k, v in (i.get('ProviderIds') or {}).items() if k.lower() in IDS} for i in items} or None
+
+
+def lost_programmes(jellyfin, only=None):
+    """[(channel, lineup, {id: programme without its file})] for the channels that have some. only: the id of one channel"""
+    out = []
+    for ch in sorted(api('GET', '/channels'), key=lambda x: x['number']):
+        if only and ch['id'] != only:
+            continue
+        p = api('GET', f'/channels/{ch["id"]}/programming')
+        used = {x['id'] for x in p['lineup'] if repeats.is_programme(x)}
+        gone = lambda x: x.get('state', 'ok') != 'ok' or jellyfin is not None and x.get('sourceType') == 'jellyfin' and (x.get('externalId') or '').replace('-', '').lower() not in jellyfin
+        lost = {i: x['program'] for i, x in (p.get('programs') or {}).items() if i in used and x.get('program') and gone(x['program'])}
+        if lost:
+            out.append((ch, p['lineup'], lost))
+    return out
+
+
+def swap_in_list(show, swaps):
+    """A film channel plays from a list in Tunarr: the new files take the places of the old ones there. Returns {id: place}."""
+    now = [{'uuid': x['id'], 'duration': x['duration']} for x in api('GET', f'/custom-shows/{show}/programs')]
+    have = {p['uuid'] for p in now}
+    new = [swaps[p['uuid']] if p['uuid'] in swaps and swaps[p['uuid']]['uuid'] not in have else p for p in now]
+    if new != now:
+        name = next(x['name'] for x in api('GET', '/custom-shows') if x['id'] == show)
+        save_list('custom-shows', name, new)
+    return {p['uuid']: i for i, p in enumerate(new)}
+
+
+def repair(dry=False, only=None):
+    """A better file for a film or an episode is a new title to Jellyfin and Tunarr, and the schedules still have the old one, which shows an error screen."""
+    there = jellyfin_ids()
+    channels = lost_programmes(there, only)
+    if not channels:
+        return print('Every programme has its file.')
+    source = jellyfin()['id']
+    library = lambda: [p for p in playable(search(source)) if p['type'] in ('movie', 'episode') and (there is None or p['externalId'].replace('-', '').lower() in there)]
+    everything = library()
+    waiting = [x for _, _, lost in channels for x in lost.values() if not replaced(x, everything)]
+    known = {p['externalId'].replace('-', '').lower() for p in everything}
+    numbers = {n for i, ids in (there or {}).items() if i not in known for n in ids}
+    if not dry and any((i['type'], str(i.get('id'))) in numbers for x in waiting for i in x.get('identifiers') or []):
+        scan()  # Jellyfin has the new file, and Tunarr does not know it yet
+        channels, everything = lost_programmes(there, only), library()
+    changed = False
+    for ch, lineup, lost in channels:
+        found = {i: replaced(x, everything) for i, x in lost.items()}
+        swaps = {i: p for i, p in found.items() if p}
+        new, count, left = repeats.replace(lineup, {i: (p['uuid'], p['duration']) for i, p in swaps.items()})
+        for i, x in lost.items():
+            print(f'{ch["name"]}: {x.get("title")}: ' + ('its file is gone, and there is no other' if i not in swaps else 'the new version is too long for some of its places, plan this channel again' if i in left
+                                                         else 'would get its new file' if dry else 'has its new file'))
+        if dry or not count:
+            continue
+        if [t for t, _ in airings(new, 0)] != [t for t, _ in airings(lineup, 0)] or sum(x['duration'] for x in new) != sum(x['duration'] for x in lineup):
+            stop('The new files would move start times, so nothing changed. Please report this.')
+        if api('GET', f'/channels/{ch["id"]}/programming')['lineup'] != lineup:
+            print(f'{ch["name"]} was changed at this moment, so it is left for the next time')
+            continue
+        os.makedirs(BACKUPS, exist_ok=True)
+        with open(f'{BACKUPS}/before-repair-{ch["id"]}.json', 'w') as f:
+            json.dump({'startTime': ch['startTime'], 'lineup': lineup}, f)
+        ours = {p['uuid'] for p in swaps.values()}
+        places = {show: swap_in_list(show, swaps) for show in {x['customShowId'] for x in new if x['type'] == 'custom' and x['id'] in ours}}
+        new = [{**x, 'index': places[x['customShowId']].get(x['id'], x.get('index'))} if x['type'] == 'custom' and x['id'] in ours else x for x in new]
+        api('POST', f'/channels/{ch["id"]}/programming', {'type': 'manual', 'append': False, 'lineup': new})
+        print(f'  {count} showings changed; every start time stayed')
+        changed = True
+    if changed:
+        api('POST', '/xmltv/refresh')
+
+
 def carry_on(c):
+    ch = find_channel(c)
+    if ch:
+        repair(only=ch['id'])  # the coming days are kept, so they need their new files first
     build(c, keep=True)
 
 
@@ -1364,6 +1461,8 @@ def main(args):
     if command == 'try' and not rest:  # {id, settings} comes through the input
         sent = json.load(sys.stdin)
         return print(json.dumps(try_settings(sent.get('id'), sent.get('settings'))))
+    if command == 'repair' and rest in ([], ['try']):
+        return repair(bool(rest))
     if command == 'check' and len([x for x in rest if x != '--json']) < 2:
         return show_check(rest)
     if command == 'library':

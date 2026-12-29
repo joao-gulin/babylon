@@ -1,0 +1,7 @@
+[Unit]
+Description=Babylon: put replaced files on the channels, every 15 minutes
+[Timer]
+OnBootSec=8min
+OnUnitActiveSec=15min
+[Install]
+WantedBy=timers.target

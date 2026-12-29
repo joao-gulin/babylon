@@ -141,6 +141,9 @@ The first item that fits the moment and has a film ready goes first, so put spec
 
 Both end with a line that compares the schedule before and after, and with anything that looks wrong. `channel.py check` does the same for every channel, at any time: films that come back too soon or are on two channels, wrong start times, long breaks, and programmes whose file is gone. It changes nothing.
 
+### When a file is replaced
+A better file for a film or an episode is a new title to Jellyfin and Tunarr, while the schedules still have the old one, which shows an error screen. `channel.py repair` puts the new file in its place on every channel. Start times stay; the break takes the difference when the new version is a little longer or shorter. The timer **Put replaced files on the channels** (Automation) does it every 15 minutes, and Plan ahead does it first. `channel.py repair try` only says what it would do.
+
 ## Breaks
 
     "breaks": { "per_program": 2, "minutes": 2.5, "only_over_minutes": 15 },
