@@ -14,6 +14,6 @@
     "allow-downloads", "allow-download-action", "allow-titles", "allow-search-missing", "allow-coming",
     "allow-tv-guide", "allow-stop-channel", "allow-watch-channel",
     "allow-indexers", "allow-known-indexers", "allow-indexer-form", "allow-save-indexer", "allow-indexer-action",
-    "allow-debrids", "allow-connect-debrid", "allow-disconnect-debrid"
+    "allow-debrids", "allow-connect-debrid", "allow-disconnect-debrid", "allow-extras", "allow-extra-action"
   ]
 }

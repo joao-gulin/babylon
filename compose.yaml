@@ -140,6 +140,39 @@ services:
       retries: 3
       start_period: 90s
 
+  # Optional: qBittorrent behind Mullvad. Only started with the profile "vpn"; scripts/setup-qbittorrent.py turns it on and off.
+  gluetun:
+    image: qmcgaw/gluetun:v3.41.4
+    container_name: tv-gluetun
+    profiles: [vpn]
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun"]
+    ports: ["127.0.0.1:8112:8112/tcp"]       # qBittorrent's page: it has no network of its own
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      VPN_SERVICE_PROVIDER: mullvad
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${MULLVAD_PRIVATE_KEY:-}
+      WIREGUARD_ADDRESSES: ${MULLVAD_ADDRESS:-}
+      SERVER_COUNTRIES: ${MULLVAD_COUNTRY:-}
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:5.3.2
+    container_name: tv-qbittorrent
+    profiles: [vpn]
+    restart: unless-stopped
+    network_mode: "service:gluetun"          # the only way out is the VPN
+    depends_on: { gluetun: { condition: service_healthy, restart: true } }
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      WEBUI_PORT: "8112"
+    volumes:
+      - ./config/qbittorrent:/config
+      - /srv/media/downloads:/srv/media/downloads
+
   # Download client for Sonarr and Radarr: sends grabs to your debrid services, shows their files in /srv/media/decypharr and links the files. Run scripts/setup-decypharr.py first.
   decypharr:
     # cy01/blackhole:v2.7.2 plus a fix so stalled TorBox downloads are kept. To undo, put that name back here.

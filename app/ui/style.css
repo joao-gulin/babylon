@@ -95,3 +95,6 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 /* indexers */
 #indexer .fields{display:grid;gap:11px}#indexer .fields p{margin:0;white-space:pre-line;font-size:13px}#indexer label.check{display:flex;color:var(--ink);font-size:14px}#indexer details{display:grid}#indexer details>*{margin-top:10px}#indexer summary{cursor:pointer}
 .request.plain{grid-template-columns:1fr auto}
+/* other sources */
+#extras form{display:grid;gap:9px;margin-top:9px;max-width:560px}#extras label{display:grid;gap:3px;font-size:12px;color:var(--soft)}#extras label.check{display:flex;color:var(--ink);font-size:14px}#extras label input:not([type=checkbox]),#extras textarea{color:var(--ink);font-size:14px;width:100%}
+#extras textarea{font:12px ui-monospace,monospace;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 10px;resize:vertical}#extras form button{justify-self:start}#extras .said{white-space:pre-wrap}#extras .said:empty{display:none}

@@ -2,7 +2,7 @@
 # Short health check: prints only what matters, one line per topic.
 cd "$(dirname "$(realpath "$0")")/.." || exit 1
 bad=$(docker ps -a --filter name=tv- --format '{{.Names}} {{.Status}}' | grep -vE ' Up ' ; docker ps --filter name=tv- --filter health=unhealthy --format '{{.Names}} unhealthy')
-echo "containers: $(docker ps -q --filter name=tv- | wc -l)/9 up${bad:+ | PROBLEM: $bad}"
+echo "containers: $(docker ps -q --filter name=tv- | wc -l)/$(docker compose config --services 2>/dev/null | wc -l) up${bad:+ | PROBLEM: $bad}"
 w=''; for u in jellyfin:8096/health tunarr:8000/api/version seerr:5055/api/v1/status sonarr:8989/ping radarr:7878/ping prowlarr:9696/ping decypharr:8282/; do
   c=$(curl -s -m 8 -o /dev/null -w '%{http_code}' "localhost:${u#*:}"); [[ $c =~ ^[23] ]] || w+=" ${u%%:*}=$c"; done; echo "web pages: ${w:-all ok}"
 echo "media: debrid $(timeout 10 ls /srv/media/decypharr/__all__ 2>/dev/null | wc -l) items | broken links $(timeout 20 find /srv/media/shows /srv/media/movies -xtype l 2>/dev/null | wc -l)"

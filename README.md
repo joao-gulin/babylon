@@ -173,6 +173,13 @@ Seerr looks at your library once a night, so a title can say "On its way" for so
 
 If it is at your debrid service already, use *Preview a show from your debrid files* and then *Add a show from your debrid files* under Tasks. New files can take 10 minutes to appear.
 
+### Other sources, all optional
+Under **Setup > Other sources**:
+
+- **qBittorrent with Mullvad** downloads to your own disk. Paste the WireGuard file from your Mullvad account. qBittorrent shares the network of the VPN container ([gluetun](https://github.com/qdm12/gluetun)) and has none of its own, so without the VPN it has no internet. Before connecting it to Sonarr and Radarr, Babylon checks that it really appears behind Mullvad. Decypharr stays first; qBittorrent is used when Decypharr is not available. It stops sharing a file at ratio 1 or after two days.
+- **Usenet** streams through Decypharr. It needs a paid provider, and Usenet indexers under Indexers. **Not yet tested with a real provider:** please open an issue and say how it went.
+- **A drive on your home network** (NAS or another computer) with your own films and shows, through SMB or NFS. It is connected read-only as `/srv/media/nas/NAME` and added to Jellyfin's Movies and Shows. When it is off, it is tried again every 2 minutes. This needs `cifs-utils` or `nfs-utils`, and your password. NFS is not yet tested.
+
 ### Several debrid services
 Under **Setup > Debrid services** you can connect, change or disconnect a service at any time, and see until when it is paid. Decypharr restarts for each change, so anything playing from it stops for a moment. After disconnecting a service, films and shows that only it has stop playing until you connect it again.
 
@@ -292,12 +299,12 @@ The containers and the backup timer have names that start with `tv-`.
 - Pages such as Sonarr open in windows that cannot use the app's commands, so a bad page cannot control Docker. What you type into a task goes to the script as one argument, never to a shell.
 - The app runs what `catalog.json` and `catalog.local.json` list. Read a change to them as you would read a script.
 - Babylon has no tracking and no server of its own. The Library page loads posters under Discover and Requests, and in a title's window, from [TMDB](https://www.themoviedb.org), so TMDB sees your address and which posters are shown, as with Seerr's own page. Downloads and My library use the pictures Sonarr and Radarr already keep on your computer. The servers contact the services they need.
-- The app reads the keys of Seerr, Sonarr, Radarr and Prowlarr from `config/` and uses each only to talk to that service. The page never gets them, nor the passwords saved for indexers.
+- The app reads the keys of Seerr, Sonarr, Radarr and Prowlarr from `config/` and uses each only to talk to that service. The page never gets them, nor the passwords saved for indexers. Your Mullvad key is in `.env`, and the password of a network drive in `/etc/babylon`, readable only by the administrator.
 
 ## For developers
 
     app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
-    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, debrid.rs, prowlarr.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
+    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, debrid.rs, extras.rs, prowlarr.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
     app/src-tauri/capabilities/   which window may use which command
     catalog.json            services, tasks and timers the app shows
     channels/examples/      starting points for new channels

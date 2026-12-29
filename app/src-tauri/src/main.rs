@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod catalog;
 mod debrid;
+mod extras;
 mod channels;
 mod arr;
 mod prowlarr;
@@ -455,6 +456,17 @@ fn disconnect_debrid(app: State<App>, id: String) -> Answer<()> {
     debrid::disconnect(&app.root()?, &app.service("decypharr")?.url.unwrap_or_default(), &id)
 }
 
+#[tauri::command(async)]
+fn extras(app: State<App>) -> Answer<extras::Extras> {
+    Ok(extras::read(&app.root()?))
+}
+
+/// what and action: vpn save/on/off/check, usenet on/off, nas add/remove
+#[tauri::command(async)]
+fn extra_action(app: State<App>, what: String, action: String, values: serde_json::Value) -> Answer<String> {
+    extras::run(&app.root()?, &what, &action, &values)
+}
+
 #[derive(Serialize)]
 struct Check {
     name: String,
@@ -551,7 +563,7 @@ fn main() {
             save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action,
             downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel,
             indexers, known_indexers, indexer_form, save_indexer, indexer_action,
-            debrids, connect_debrid, disconnect_debrid
+            debrids, connect_debrid, disconnect_debrid, extras, extra_action
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start")

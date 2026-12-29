@@ -213,7 +213,7 @@ function debridRow(s) {
 
 // ---- setup
 async function loadSetup() {
-  loadDebrids();
+  loadDebrids(); loadExtras();
   const s = await attempt('setup', () => invoke('setup_checks')); if (!s) return;
   $('#checks').replaceChildren(...s.checks.map(c => el('li', {}, el('span', { className: 'dot ' + (c.ok ? 'good' : 'bad'), textContent: c.ok ? `${c.name}: OK` : `${c.name}: ${c.help}` }))));
   const f = $('#settings'); if (f.contains(document.activeElement)) return;
