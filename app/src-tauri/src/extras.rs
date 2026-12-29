@@ -50,6 +50,7 @@ pub fn run(root: &Path, what: &str, action: &str, values: &Value) -> Result<Stri
         ("containers", "find" | "take") => "import-containers.py",
         ("automations", "list" | "save" | "switch" | "delete") => "automation.py",
         ("channel", "try") => "channel.py",
+        ("attention", "list" | "hide" | "show-all") => "attention.py",
         _ => return Err(format!("Unknown action {what} {action}")),
     };
     let failed = |e: std::io::Error| format!("{script}: {e}");

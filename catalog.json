@@ -471,6 +471,25 @@
      "label": "Automation"
     }
    ]
+  },
+  {
+   "id": "attention-fix",
+   "group": "Library",
+   "name": "Repair what needs attention",
+   "about": "Gets a better file for a film, or clears a stuck download.",
+   "command": [
+    "scripts/attention.py",
+    "fix",
+    "{id}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "id",
+     "label": "What: from the page Needs attention"
+    }
+   ],
+   "confirm": "This can replace the file of a film, or remove a download. Continue?"
   }
  ],
  "timers": [

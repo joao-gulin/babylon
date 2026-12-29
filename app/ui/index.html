@@ -8,6 +8,7 @@
   <button data-view="dashboard" aria-current="page">Dashboard</button>
   <button data-view="media">Library</button>
   <button data-view="channels">Channels</button>
+  <button data-view="attention">Needs attention</button>
   <button data-view="indexers">Indexers</button>
   <button data-view="logs">Logs</button>
   <button data-view="tasks">Tasks</button>
@@ -62,6 +63,11 @@
     <h2>New channel</h2>
     <form id="newchannel" class="row"><input name="name" aria-label="Name" placeholder="saturday-cartoons" pattern="[a-z0-9][a-z0-9\-]*" title="Small letters, digits and dashes" required>
       <select name="kind" aria-label="Kind"><option value="shows">Shows</option><option value="movies">Films</option></select><button>Create</button></form>
+  </section>
+  <section id="attention" hidden>
+    <div class="guidehead"><h2>Needs attention</h2><button id="attentionagain">Check again</button></div>
+    <p class="muted">Films no channel can show, missing dubs, wrong files and stuck downloads. A better file is downloaded and looked at first; the old one goes only when the new one is right.</p>
+    <p id="attentionnote" class="muted" role="status"></p><div id="attentionlist"></div><p><button id="attentionhidden" hidden></button></p>
   </section>
   <section id="indexers" hidden>
     <div class="guidehead"><h2>Your indexers</h2><button id="testall">Test all</button></div>
@@ -121,6 +127,7 @@
 <script src="channels.js"></script>
 <script src="programme.js"></script>
 <script src="guide.js"></script>
+<script src="attention.js"></script>
 <script src="indexers.js"></script>
 <script src="media.js"></script>
 <script src="activity.js"></script>
