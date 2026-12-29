@@ -60,6 +60,14 @@ class Scripts(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class Setup(unittest.TestCase):
+    def test_it_counts_its_steps_from_any_folder(self):
+        """Runs only the lines about the steps, started from its own folder as people do"""
+        text = read('scripts/setup-all.sh'); lines = [l for l in text.splitlines() if l.startswith(('cd ', 'n=0', 'step()'))]
+        r = subprocess.run(['bash', '-euc', 'eval "$1"; step Tunarr', 'setup-all.sh', '\n'.join(lines)], cwd=ROOT / 'scripts', capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), f"== 1/{len(re.findall('^step ', text, re.M))} Tunarr", r.stderr)
+
+
 class App(unittest.TestCase):
     page = '\n'.join(read(f) for f in FILES if f.startswith('app/ui/') and f.endswith('.js'))
 
@@ -75,6 +83,12 @@ class App(unittest.TestCase):
         asked = set(re.findall(r"what: '(\w+)', action: '([\w-]+)'", self.page))
         self.assertGreater(len(asked), 3)
         self.assertEqual(asked - allowed, set())
+
+    def test_the_steps_are_the_same_for_people_and_assistants(self):
+        there = re.findall(r'^    \("(\w+)", "([^"]+)"', read('app/src-tauri/src/progress.rs').split('pub const STEPS')[1].split('];')[0], re.M)
+        here = re.findall(r"^  \{ id: '(\w+)', name: '([^']+)'", read('app/ui/first.js'), re.M)
+        self.assertEqual(len(here), 6)
+        self.assertEqual([(i, n.removesuffix(' (optional)')) for i, n in there], here)
 
     def test_one_version_everywhere(self):
         cargo = re.search(r'^version = "(.*)"', read('app/src-tauri/Cargo.toml'), re.M)[1]

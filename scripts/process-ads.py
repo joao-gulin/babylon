@@ -3,6 +3,7 @@
 Usage: process-ads.py   (rerunnable: finished clips are skipped)"""
 ROOT=__import__('os').path.dirname(__import__('os').path.dirname(__import__('os').path.realpath(__file__)))
 import json, os, re, subprocess as sp, sys, concurrent.futures as cf
+from h264 import h264
 P=ROOT+'/commercials'
 def run(*a): return sp.run(a,capture_output=True,text=True,errors='replace',stdin=sp.DEVNULL)
 def spans(log,name): # [(start,end)] from blackdetect / silencedetect / freezedetect
@@ -37,7 +38,7 @@ def work(c):
         ln=f"loudnorm=I=-23:TP=-2:LRA=11:measured_I={n['input_i']}:measured_TP={n['input_tp']}:measured_LRA={n['input_lra']}:measured_thresh={n['input_thresh']}:offset={n['target_offset']}"
         r=run('ffmpeg','-y','-v','error','-threads','3','-ss',f'{st:.3f}','-i',c['raw'],'-t',f'{en-st:.3f}','-map','0:v:0','-map','0:a:0',
           '-vf','yadif=deint=interlaced,scale=iw*sar:ih,setsar=1,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30000/1001,format=yuv420p',
-          '-af',ln+',aresample=48000','-ac','2','-c:v','libx264','-preset','veryfast','-crf','20','-g','60','-c:a','aac','-b:a','160k','-movflags','+faststart','-f','mp4',out+'.part')
+          '-af',ln+',aresample=48000','-ac','2',*h264(20,'5M'),'-g','60','-c:a','aac','-b:a','160k','-movflags','+faststart','-f','mp4',out+'.part')
         if r.returncode: return bad('encode failed: '+r.stderr[-150:])
         os.replace(out+'.part',out)
     # fingerprint: 6 frames, 9x8 grey difference hash
