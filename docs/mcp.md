@@ -20,17 +20,19 @@ It uses the project folder you chose in the app. `BABYLON_HOME` chooses another.
 
 | Area | Tools |
 |---|---|
-| Look | `status`, `logs`, `whats_on`, `downloads` |
-| Library | `my_library`, `discover`, `title_details`, `request_title`, `title_progress`, `search_again` |
+| Look | `status`, `logs`, `timers`, `whats_on`, `see_channel`, `downloads` |
+| Library | `my_library`, `title_files`, `subtitles`, `discover`, `title_details`, `request_title`, `title_progress`, `search_again` |
 | Channels | `channels`, `channel_options`, `check_channels`, `needs_attention`, `holidays`, `change_holiday`, `try_channel`, `save_channel`, `stop_channel` |
 | Automations | `automations`, `save_automation`, `switch_automation` |
 | Tasks | `tasks`, `run_task`, `task_output`, `stop_task`, `service_action` |
 
 Changing channels goes in four steps: `try_channel` shows what new settings would do and saves nothing, `save_channel` saves them, `run_task` puts them on air (also for a list of channels at once), and `check_channels` looks for faults.
 
+When something looks wrong on a channel, `see_channel` plays it for some seconds and gives the assistant six pictures of it. `title_files` says which sound and subtitles a file has and which of them the channel picks.
+
 ## What keeps it safe
 - **Setup tasks, removing channels and deleting automations** are not possible here. Use the app.
 - What interrupts viewers or replaces a schedule first gives back a question, and works only when called again as confirmed. This helps a careful assistant, but it is the assistant that confirms. **Keep your assistant's own question before it runs a tool turned on** for the tools that change something.
-- Your passwords and keys are replaced by `[hidden]` in every answer, also in logs. Titles, log lines and your settings do go to the assistant, and so to the company that runs it.
+- Your passwords and keys are replaced by `[hidden]` in every answer, also in logs. Titles, log lines, pictures from `see_channel` and your settings do go to the assistant, and so to the company that runs it.
 - Buttons in `catalog.local.json` can be run too, except those in the group *Setup*.
 - A task the assistant started ends when its session ends.

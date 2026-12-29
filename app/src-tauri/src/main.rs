@@ -453,12 +453,16 @@ struct TimerState {
 
 #[tauri::command(async)]
 fn timers(app: State<App>) -> Answer<Vec<TimerState>> {
-    let root = app.root()?;
+    timer_states(&app.root()?)
+}
+
+/// In the order of the catalog
+fn timer_states(root: &std::path::Path) -> Answer<Vec<TimerState>> {
     let show = |unit: &str, keys: &str| -> HashMap<String, String> {
-        system::run(&root, 5, &["systemctl", "--user", "show", unit, "-p", keys]).unwrap_or_default()
+        system::run(root, 5, &["systemctl", "--user", "show", unit, "-p", keys]).unwrap_or_default()
             .lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect()
     };
-    Ok(catalog::load(&root)?.timers.into_iter().map(|t| {
+    Ok(catalog::load(root)?.timers.into_iter().map(|t| {
         let timer = show(&format!("{}.timer", t.id), "LoadState,ActiveState,NextElapseUSecRealtime,LastTriggerUSec");
         let service = show(&format!("{}.service", t.id), "ActiveState,Result");
         let get = |m: &HashMap<String, String>, k: &str| m.get(k).cloned().unwrap_or_default();
