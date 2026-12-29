@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
 [ -w /srv/media ] || { echo "Run setup-root.sh first"; exit 1; }
-step() { echo; echo "== $*"; }
+n=0; all=$(grep -c "^step " "$0")
+step() { n=$((n + 1)); echo; echo "== $n/$all $*"; }   # the app shows this as progress
 # The second number is how many minutes to wait
 wait_for() { for _ in $(seq $((${2:-3} * 30))); do curl -fsS -m 3 -o /dev/null "http://localhost:$1" 2>/dev/null && return; sleep 2; done; echo "No answer from localhost:$1"; exit 1; }
 # Docker would create missing folders as root
@@ -27,5 +28,7 @@ wait_for 7878/ping; wait_for 9696/ping; wait_for 8282/
 step "NVIDIA card"; python3 scripts/setup-nvidia.py on || echo "Continuing without it. Try again later under Setup."
 step Links; python3 scripts/setup-decypharr.py link; python3 scripts/setup-radarr.py link
 python3 scripts/setup-jellyfin-scan.py; python3 scripts/setup-prowlarr.py
+# They stay off until turned on under Automation
+step Timers; scripts/install-timers.sh || echo "Continuing without them. Try again later under Setup."
 rm config/.installing
 echo; echo "Finished. Next: add an indexer. The passwords are under Setup in the app."

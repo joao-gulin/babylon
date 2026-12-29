@@ -55,10 +55,11 @@ fn project_info(app: State<App>) -> Option<PathBuf> {
 }
 
 #[tauri::command(async)]
-fn set_project_dir(handle: AppHandle, app: State<App>, dir: PathBuf) -> Answer<()> {
-    let dir = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+fn set_project_dir(handle: AppHandle, app: State<App>, dir: String) -> Answer<()> {
+    let dir = settings::typed_dir(&dir, settings::home().as_deref());
+    let dir = dir.canonicalize().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { format!("There is no folder {}", dir.display()) } else { format!("{}: {e}", dir.display()) })?;
     if !settings::is_project(&dir) {
-        return Err(format!("{} has no compose.yaml and catalog.json", dir.display()));
+        return Err(format!("{} is not Babylon's folder: compose.yaml and catalog.json are not in it", dir.display()));
     }
     let file = saved_dir(&handle)?;
     fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -523,6 +524,11 @@ fn extra_action(app: State<App>, what: String, action: String, values: serde_jso
 /// How far the first-time setup is
 #[tauri::command(async)]
 fn progress(app: State<App>) -> Answer<progress::Progress> {
+    how_far(&app)
+}
+
+/// For the page and for the assistant
+fn how_far(app: &App) -> Answer<progress::Progress> {
     let root = app.root()?;
     let servers = progress::installed(&root);
     // Nothing answers before the servers are there, so do not ask them
@@ -566,6 +572,7 @@ fn setup_checks(app: State<App>) -> Answer<Setup> {
     render_devices.sort();
     let device = settings::get(&env, "RENDER_DEVICE").unwrap_or_else(|| "/dev/dri/renderD129".into());
     let media = ["shows", "movies", "decypharr"].iter().all(|d| PathBuf::from("/srv/media").join(d).is_dir());
+    let missing = progress::missing_tools();
     let checks = vec![
         check("Docker works without sudo", docker.is_ok(), "Install Docker, run \"System setup\", then log out and in"),
         check("Docker Compose", system::run(&root, 10, &["docker", "compose", "version"]).is_ok(), "Install the Docker Compose plugin"),
@@ -573,7 +580,7 @@ fn setup_checks(app: State<App>) -> Answer<Setup> {
         check("Graphics device", render_devices.contains(&device), &format!("{device} does not exist: choose another below")),
         check("Media folders in /srv/media", media, "Run \"System setup\""),
         check("Services are configured", progress::installed(&root), "Run \"Configure the services\""),
-        check("ffmpeg, for clips and bumps", system::run(&root, 5, &["ffmpeg", "-version"]).is_ok(), "Install ffmpeg"),
+        check("Programs the scripts use", missing.is_empty(), &format!("Install {}, or press Run at \"System setup\" below", missing.join(", "))),
     ];
     let mut values: HashMap<String, String> = settings::KEYS.iter()
         .filter_map(|k| Some((k.to_string(), settings::get(&env, k)?))).collect();

@@ -24,6 +24,19 @@ install_docker() {
   elif command -v zypper >/dev/null; then zypper --non-interactive install docker docker-compose docker-buildx
   else echo "Install Docker with Compose first, then try again"; exit 1; fi
 }
+# What the scripts call. Something missing here does not stop the rest: the app shows it under Setup.
+install_tools() {
+  local need=(); command -v python3 >/dev/null || need+=(python3); command -v curl >/dev/null || need+=(curl); command -v jq >/dev/null || need+=(jq); command -v ffmpeg >/dev/null || need+=(ffmpeg); command -v fc-match >/dev/null || need+=(fontconfig)
+  [ ${#need[@]} -gt 0 ] || return 0
+  echo "Installing ${need[*]}..."
+  if [ -e /run/ostree-booted ]; then return 1
+  elif command -v pacman >/dev/null; then pacman -S --needed --noconfirm "${need[@]/python3/python}"
+  elif command -v apt-get >/dev/null; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq "${need[@]}"
+  elif command -v dnf >/dev/null; then . /etc/os-release; [ "$ID" = fedora ] && need=("${need[@]/ffmpeg/ffmpeg-free}"); dnf install -y "${need[@]}"
+  elif command -v zypper >/dev/null; then zypper --non-interactive install "${need[@]}"
+  else return 1; fi
+}
+install_tools || echo "Not everything could be installed. Install python3, curl, jq, ffmpeg and fontconfig yourself."
 # Docker that is already here is left as it is
 command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || install_docker
 install -d -o $U -g $U /srv/media /srv/media/{shows,movies,decypharr,commercials,commercials/2000s,commercials/2010s}
