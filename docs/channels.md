@@ -116,6 +116,23 @@ A film channel can have a `programme`. The app has a form for it, and shows at o
 
 The first item that fits the moment and has a film ready goes first, so put special days at the top. When its films were all on a short time ago, another film comes. Babylon chooses films that end close to the moment the next item begins, so a big film at nine can start some minutes later.
 
+### Holidays
+`"holidays": true` lets a film channel celebrate by itself:
+
+| Holiday | When | Which films |
+|---|---|---|
+| New Year | December 31 and January 1 | New Year's Eve in TMDB's keywords |
+| Valentine's Day | February 14 | Romance |
+| Easter | Good Friday to Easter Monday, worked out for every year | Easter and the story of Jesus in the keywords |
+| Children's Day | June 1, from 06:00 to 21:00 | Family films and animation, without the violent ones |
+| Halloween | October 25 to 31, from 18:00 to 05:00 | Horror, and Halloween in the keywords |
+| Christmas | December | Christmas in the keywords. These films are on at no other time, except at Halloween or Valentine's Day when they belong there too |
+
+- New films join by themselves at the next Build or Plan ahead.
+- A holiday waits until your library has 5 films for it. Babylon tells you when one begins to count. `"enough"` in `config/holidays.json` changes the number.
+- A wrong film? Press it under **Channels > Holidays**. That is remembered, for all channels.
+- Holidays go before the rest of the programme, but after a marathon.
+
 ### Build or Plan ahead
 **Build** makes the whole schedule again, from now. **Plan ahead** (`channel.py continue NAME`) keeps the coming three days as they are and plans up to 30 days after them, with new films and changed settings. Players keep a copy of the guide, and it stays right this way. Use it for a weekly automation. Without either, the schedule starts again from its beginning after 30 days, and its times of day no longer fit. Both are for film channels; a channel with shows has only Build.
 

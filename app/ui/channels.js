@@ -69,6 +69,7 @@ async function editChannel(id, old) {
     const genres = (title, set) => field(title, el('div', { className: 'chips' }, ...[...new Set([...(library?.genres || []), ...set])].sort().map(g => { const i = el('input', { type: 'checkbox', checked: set.has(g), onchange: () => { i.checked ? set.add(g) : set.delete(g); } }); return el('label', {}, i, g); })));
     const only = el('input', { type: 'checkbox', checked: !!m.only_listed });
     const rules = structuredClone(m.rules || []), items = structuredClone(s.programme || []), shared = rules.length > 0;
+    const feasts = el('input', { type: 'checkbox', checked: !!s.holidays });
     const [preview, again] = filmPreview(id, () => collect());
     // Rules start from the simple choices, so nothing is lost
     const share = el('button', { type: 'button', textContent: 'Share films with your other channels by rules', onclick: () => {
@@ -81,11 +82,11 @@ async function editChannel(id, old) {
           two(number('from', 'From year', m.years?.[0] ?? 1900, 0, 9999), number('to', 'To year', m.years?.[1] ?? 2100, 0, 9999)), share]),
       two(area('include', 'Always include, one title per line, with (year) if you like', m.include), area('exclude', 'Never include, one title per line', m.exclude)),
       number('repeat', 'Hours before a film comes back, 0 for any time', s.repeat_after_hours ?? 0, 0, 336),
-      head('Programme'), el('p', { className: 'muted', textContent: 'What is on when: cartoons in the morning, a big film at nine, Christmas films in December, a marathon. The first one in the list that fits the moment goes first; the rest of the time any film can come.' }), programmeEditor(items, again),
+      head('Programme'), el('p', { className: 'muted', textContent: 'What is on when: cartoons in the morning, a big film at nine, Christmas films in December, a marathon. The first one in the list that fits the moment goes first; the rest of the time any film can come.' }), el('label', { className: 'check' }, feasts, 'Follow the holidays: Christmas, Halloween, Easter and others, when there are films for them'), programmeEditor(items, again),
       head('What this gives'), preview);
     box.oninput = again; box.onchange = again;
     get.content = () => { const { rules: _, ...rest } = m;
-      return { repeat_after_hours: get.repeat(), programme: items, movies: { ...rest, ...(shared ? (rules.length ? { rules } : {}) : { only_listed: only.checked, genres: [...chosen], without_genres: [...without], years: [get.from(), get.to()] }), include: get.include(), exclude: get.exclude() } }; };
+      return { repeat_after_hours: get.repeat(), programme: items, holidays: feasts.checked, movies: { ...rest, ...(shared ? (rules.length ? { rules } : {}) : { only_listed: only.checked, genres: [...chosen], without_genres: [...without], years: [get.from(), get.to()] }), include: get.include(), exclude: get.exclude() } }; };
   } else {
     const groups = structuredClone(s.groups || []), holder = el('div');
     const names = el('datalist', { id: 'shownames' }, ...(library?.shows || []).map(n => el('option', { value: n })));
@@ -129,6 +130,7 @@ async function editChannel(id, old) {
     out.clips = { ...clips }; for (const k of ['ads', 'promos', 'bumps']) put(out.clips, k, get[k + 'dir']());
     if (!Object.keys(out.clips).length) delete out.clips;
     if (!out.programme?.length) delete out.programme;
+    if (!out.holidays) delete out.holidays;
     return out;
   }
   $('#editor form').onsubmit = async e => {

@@ -49,6 +49,7 @@ pub fn run(root: &Path, what: &str, action: &str, values: &Value) -> Result<Stri
         ("nas", "add" | "remove") => "nas.py",
         ("containers", "find" | "take") => "import-containers.py",
         ("automations", "list" | "save" | "switch" | "delete") => "automation.py",
+        ("holidays", "list" | "change") => "seasons.py",
         ("channel", "try") => "channel.py",
         ("attention", "list" | "hide" | "show-all") => "attention.py",
         _ => return Err(format!("Unknown action {what} {action}")),

@@ -70,6 +70,8 @@ def active(item, at):
             day -= dt.timedelta(days=1)
         elif clock < first:
             return False
+    if 'spans' in item and not any(first <= day <= last for first, last in item['spans']):  # a holiday, see seasons.py
+        return False
     if 'days' in item and DAYS[day.weekday()] not in item['days']:
         return False
     if 'dates' in item:
@@ -149,6 +151,7 @@ def plan(films, items, fits, start, end, gap, before, rng=random):
     fits = [[f for f in fs if f in films] for fs in fits]
     sets = [set(fs) for fs in fits]
     only = {f: [i for i, x in enumerate(items) if x.get('only') and f in sets[i]] for f in films}
+    frees = {f: [i for i, x in enumerate(items) if (x.get('only') or x.get('frees')) and f in sets[i]] for f in films}
     wanted = {f: [i for i, x in enumerate(items) if f in sets[i]] for f in films}
     # When every item begins, so films can end there; and marathons keep their films free before they begin
     begins = [[t for n, t in enumerate(steps) if n and table[i][n] and not table[i][n - 1]] for i in range(len(items))]
@@ -188,7 +191,7 @@ def plan(films, items, fits, start, end, gap, before, rng=random):
                 break
         if marathon:
             continue
-        allowed = [f for f in films if (not only[f] or any(on(i, now) for i in only[f])) and not any(now < t <= now + gap for t in soon[f])]
+        allowed = [f for f in films if (not only[f] or any(on(i, now) for i in frees[f])) and not any(now < t <= now + gap for t in soon[f])]
         allowed = allowed or [f for f in films if not only[f]] or list(films)
         room = lambda f: now - last.get(f, float('-inf'))
         ready = [f for f in allowed if room(f) >= gap]

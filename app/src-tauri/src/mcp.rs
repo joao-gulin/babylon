@@ -75,13 +75,16 @@ fn tools() -> Vec<Value> {
         tool("search_again", "Search the indexers again for a missing title.", "change", json!({ "app": app, "id": { "type": "integer", "description": "The app_id from my_library" } }), &["app", "id"]),
         tool("channels", "The TV channels Babylon can edit, with their settings files, and channels in Tunarr without one (task channel-adopt makes one).", "look", json!({
             "id": { "type": "string", "description": "Give all settings of this one. Without it: a short list" } }), &[]),
+        tool("holidays", "The holidays that film channels with holidays:true follow: dates, films, and whether there are enough films.", "look", json!({}), &[]),
+        tool("change_holiday", "Correct a holiday: give title and belongs, or on. Remembered for all channels; they follow at their next channel-continue.", "change", json!({
+            "holiday": { "type": "string", "description": "The id from holidays" }, "title": { "type": "string" }, "belongs": { "type": "boolean" }, "on": { "type": "boolean" } }), &["holiday"]),
         tool("needs_attention", "Films no channel can show, missing dubs, files that are probably another film, and stuck downloads. run_task attention-fix with an id from here repairs one: it can replace the file.", "look", json!({}), &[]),
         tool("channel_options", "What a channel can use: shows and film genres in the library, and encoding profiles.", "look", json!({}), &[]),
         tool("save_channel", "Make or change the settings file of a channel. Nothing goes on air until run_task channel-build (new schedule), channel-continue (films: keeps three days, plans the rest again) or channel-look (schedule stays). \
             Shows: {kind:'shows', groups:[{name, share, shows:[titles]}], order:'shuffle'|'next'}. Films: {kind:'movies', movies:{genres, without_genres, years:[from,to], include, exclude, only_listed}, repeat_after_hours}. \
             To share films so that each is on one channel, give every channel movies:{rules:[…], include, exclude, without_4k_hdr}: a film goes to the channel that includes it, or else to the first rule that fits, lowest order first. \
             A rule: {order, genres, all_genres, without_genres, years, languages and without_languages (of the original: 'English'), audio (in the file: 'por'), keywords (of TMDB: 'christmas'), votes (at least, on TMDB), new_releases (this year; last year's too until there are this many)}. \
-            What is on when, for films: programme:[{name, from:'21:00', to:'23:00', days:['sat'], dates:['12-01','12-31'] or full dates for once, titles, any words of a rule, only (at no other time), in_order (a marathon of titles)}], the first that fits goes first. \
+            What is on when, for films: programme:[{name, from:'21:00', to:'23:00', days:['sat'], dates:['12-01','12-31'] or full dates for once, titles, any words of a rule, only (at no other time), in_order (a marathon of titles)}], the first that fits goes first; holidays:true adds the holidays before them. \
             Both: name, number, start_every_minutes, breaks:{per_program, minutes, only_over_minutes}, mix:{ads,promos,bumps}, encoding, audio and subtitles (three-letter languages). Answers with a preview.", "change", json!({
             "id": { "type": "string", "description": "File name: small letters, digits and dashes. A new one makes a new channel" },
             "settings": { "type": "object", "description": "Only the settings to change. Each replaces the whole old value; null removes it" } }), &["id", "settings"]),
@@ -380,6 +383,8 @@ impl Server {
                     "only_in_tunarr": air.as_array().into_iter().flatten().filter(|x| !known.contains(x)).map(|x| json!({ "number": x["number"], "name": x["name"] })).collect::<Vec<_>>(),
                     "tunarr_answers": air.is_array() }))
             }
+            "holidays" => serde_json::from_str(&extras::run(&root, "holidays", "list", &json!({}))?).map_err(|e| e.to_string()),
+            "change_holiday" => extras::run(&root, "holidays", "change", a).map(Value::from),
             "needs_attention" => serde_json::from_str(&extras::run(&root, "attention", "list", &json!({}))?).map_err(|e| e.to_string()),
             "channel_options" => self.library(),
             "save_channel" => self.save_channel(&root, text(a, "id")?, a["settings"].as_object().ok_or("Give \"settings\"")?),

@@ -22,7 +22,7 @@ import contextlib, datetime as dt, io, json, os, random, re, shutil, socket, sub
 import urllib.error, urllib.request, xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import programme
+import programme, seasons
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 CHANNELS = os.environ.get('CHANNELS_DIR', ROOT + '/channels')
@@ -119,6 +119,10 @@ def check(c):
     if not number(c.get('repeat_after_hours', 0)) or not 0 <= c.get('repeat_after_hours', 0) <= 336:
         bad.append('"repeat_after_hours" must be from 0 to 336')
     bad += check_rules(c['movies'].get('rules', []) if isinstance(c.get('movies'), dict) else [])
+    if not isinstance(c.get('holidays', False), bool):
+        bad.append('"holidays" must be true or false')
+    if c.get('holidays') and (c['kind'] != 'movies' or c['order'] != 'shuffle'):
+        bad.append('"holidays" is for film channels with "order": "shuffle"')
     if c.get('programme'):
         bad += programme.check(c['programme'], lambda words: check_rules([{**words, 'order': 0}]))
         if c['kind'] != 'movies':
@@ -374,6 +378,8 @@ def film_facts(films, channels):
     for p in films:
         tmdb = next((int(i['id']) for i in p.get('identifiers') or [] if i.get('type') == 'tmdb' and str(i.get('id')).isdigit()), None)
         language, votes, keywords = known.get(tmdb, (None, 0, []))
+        # Jellyfin has keywords too, but mixes in weaker ones, so they are only for films that Radarr does not know
+        keywords = keywords or [t for t in p.get('tags') or [] if isinstance(t, str)]
         out[p['uuid']] = {'audio': [], 'hdr4k': False, **files.get(p['uuid'], {}), 'language': language, 'votes': votes, 'keywords': keywords, 'read': p['uuid'] in files}
     return out
 
@@ -422,6 +428,17 @@ def place(films, channels, facts, year):
     return out, left
 
 
+def film_channels():
+    return {n: x for n, x in ((n, load(n)) for n in names()) if x['kind'] == 'movies'}
+
+
+def holiday_films():
+    """(films, facts, holiday -> its films), for the whole library"""
+    films = library_films()
+    facts = film_facts(films, {**rule_channels(), '': {'programme': [{'keywords': []}]}})
+    return films, facts, seasons.belong(films, facts, lambda r, p, f: fits_rule(r, p, f, None), seasons.saved())
+
+
 def rule_channels():
     """The film channels that share the films by rules"""
     return {n: x for n, x in ((n, load(n)) for n in names()) if x['kind'] == 'movies' and x.get('movies', {}).get('rules')}
@@ -451,9 +468,8 @@ def try_settings(slug, user):
     else:
         now, left = {}, []
         mine = pick_movies(c)
-    items = c.get('programme', [])
     with contextlib.redirect_stdout(io.StringIO()):  # what it would say belongs to a build
-        fits = programme_films(c, mine) if items else []
+        items, fits = whole_programme(c, mine)
     by_id, moved = {p['uuid']: name(p) for p in films}, slug in after
     return {'problems': [], 'films': sorted(name(p) for p in mine),
             'came': [{'title': name(p), 'from': called.get(where.get(p['uuid']))} for p in mine if where.get(p['uuid']) != slug] if moved else [],
@@ -576,8 +592,25 @@ def closest(times, before):
     return best
 
 
+def whole_programme(c, films, tell=False):
+    """(items, the ids of the films of every item): the holidays first, then the channel's own programme."""
+    items, fits = c.get('programme', []), programme_films(c, films)
+    if not c.get('holidays') or not films:
+        return items, fits
+    found, keep = holiday_films()[2], seasons.saved()
+    if tell:
+        seasons.announce(found, keep)
+    parts = seasons.items(found, keep, {p['uuid'] for p in films})
+    # A marathon is a plan for one day, so it goes before a holiday
+    first = [i for i, x in enumerate(items) if x.get('in_order')]
+    order = first + [i for i in range(len(items)) if i not in first]
+    own = [(items[i], fits[i]) for i in order]
+    every = own[:len(first)] + parts + own[len(first):]
+    return [x for x, _ in every], [f for _, f in every]
+
+
 def programme_films(c, films):
-    """For every item of the programme: the ids of its films."""
+    """For every item of the channel's own programme: the ids of its films."""
     items = c.get('programme', [])
     if not items:
         return []
@@ -614,7 +647,7 @@ def plan_films(c, films, list_id, lineup, old, keep, now):
         if keep:
             at, first = programme.kept(lineup, began, now, now + KEEP_DAYS * DAY, set(shapes), grid)
             start = at or start
-    items, fits = c.get('programme', []), programme_films(c, films)
+    items, fits = whole_programme(c, films, tell=True)
     end_kept = start + sum(x['duration'] for p in first for x in p)
     times = airings([x for p in first for x in p], start)
     before.update({film: at for at, film in times})

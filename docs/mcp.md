@@ -22,7 +22,7 @@ It uses the project folder you chose in the app. `BABYLON_HOME` chooses another.
 |---|---|
 | Look | `status`, `logs`, `whats_on`, `downloads` |
 | Library | `my_library`, `discover`, `title_details`, `request_title`, `title_progress`, `search_again` |
-| Channels | `channels`, `channel_options`, `needs_attention`, `save_channel`, `stop_channel` |
+| Channels | `channels`, `channel_options`, `needs_attention`, `holidays`, `change_holiday`, `save_channel`, `stop_channel` |
 | Automations | `automations`, `save_automation`, `switch_automation` |
 | Tasks | `tasks`, `run_task`, `task_output`, `stop_task`, `service_action` |
 

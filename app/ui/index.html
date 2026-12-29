@@ -60,6 +60,9 @@
     <h2>Your channels</h2>
     <p class="muted">Each channel is a settings file in channels/. Preview it, draw its cards, then build it. <b>Apply look</b> changes only the name, number, logo, sound and encoding, and keeps the schedule.</p>
     <div id="channellist" class="cards"></div>
+    <h2>Holidays</h2>
+    <p class="muted">Film channels can celebrate these by themselves. Babylon finds the films, also new ones, and a holiday waits until there are enough. Is a film in the wrong place? Press it once, and Babylon remembers. <span id="holidaynote"></span></p>
+    <div id="holidaylist"></div>
     <h2>New channel</h2>
     <form id="newchannel" class="row"><input name="name" aria-label="Name" placeholder="saturday-cartoons" pattern="[a-z0-9][a-z0-9\-]*" title="Small letters, digits and dashes" required>
       <select name="kind" aria-label="Kind"><option value="shows">Shows</option><option value="movies">Films</option></select><button>Create</button></form>
@@ -126,6 +129,7 @@
 <script src="logs.js"></script>
 <script src="channels.js"></script>
 <script src="programme.js"></script>
+<script src="holidays.js"></script>
 <script src="guide.js"></script>
 <script src="attention.js"></script>
 <script src="indexers.js"></script>

@@ -158,6 +158,34 @@ class Planning(unittest.TestCase):
         self.assertTrue(on('2027-01-16T10:00', dates=['2027-01-16', '2027-01-17']))
         self.assertFalse(on('2028-01-16T10:00', dates=['2027-01-16', '2027-01-17']))
 
+    def test_easter(self):
+        for text in ('2024-03-31', '2025-04-20', '2026-04-05', '2027-03-28', '2028-04-16', '2038-04-25'):
+            self.assertEqual(ch.seasons.easter(int(text[:4])).isoformat(), text)
+
+    def test_holidays(self):
+        film = lambda name, *genres: {'uuid': name, 'title': name, 'year': 2000, 'genres': [{'name': g} for g in genres]}
+        films = [film(f'xmas{i}', 'Family') for i in range(5)] + [film(f'fear{i}', 'Horror') for i in range(5)] + [film('spooky', 'Family'), film('hard', 'Action'), film('bunny', 'Family')]
+        words = {**{f'xmas{i}': ['christmas'] for i in range(5)}, 'spooky': ['christmas', 'halloween'], 'hard': ['christmas party'], 'bunny': ['easter']}
+        facts = {p['uuid']: {'audio': [], 'language': None, 'votes': 0, 'keywords': words.get(p['uuid'], [])} for p in films}
+        find = lambda keep: ch.seasons.belong(films, facts, lambda r, p, f: ch.fits_rule(r, p, f, None), keep)
+        ids = lambda found: {k: {p['uuid'] for p in v} for k, v in found.items()}
+        self.assertEqual(ids(find({}))['christmas'], {*(f'xmas{i}' for i in range(5)), 'spooky'})
+        self.assertEqual(ids(find({'films': {'christmas': {'xmas1 (2000)': False, 'hard (2000)': True}}}))['christmas'], {'xmas0', 'xmas2', 'xmas3', 'xmas4', 'spooky', 'hard'})
+        found = find({})
+        self.assertEqual(ch.seasons.ready(found, {}), ['children', 'halloween', 'christmas'])  # Easter has one film, so it waits
+        self.assertEqual(ch.seasons.ready(found, {'off': ['christmas'], 'enough': 1}), ['easter', 'children', 'halloween'])
+        parts = ch.seasons.items(found, {}, {'spooky', 'fear1'})
+        self.assertEqual([(x['name'], f) for x, f in parts], [("Children's Day", ['spooky']), ('Halloween', ['fear1', 'spooky']), ('Christmas', ['spooky'])])
+
+    def test_a_christmas_film_can_come_at_halloween(self):
+        y = dt.date.today().year + 1
+        items = [{'name': k, 'spans': [ch.seasons.HOLIDAYS[k]['dates'](y)], **{w: v for w, v in ch.seasons.HOLIDAYS[k].items() if w in ('only', 'frees')}} for k in ('halloween', 'christmas')]
+        films = {**self.films(40), 'both': 2 * self.HOUR, 'elf': 2 * self.HOUR}
+        out = self.plan(films, items, [['both'], ['both', 'elf']], days=65, start=f'{y}-10-20T00:00')
+        months = lambda name: {self.when(at).strftime('%m') for at, f in out if f == name}
+        self.assertEqual((months('both'), months('elf')), ({'10', '12'}, {'12'}))
+        self.assertTrue(all(self.when(at).day >= 25 for at, f in out if f == 'both' and self.when(at).month == 10))
+
     def test_programme_is_checked(self):
         movies = lambda item: ch.check(config(kind='movies', movies={}, programme=[item]))
         for good in ({'name': 'A', 'from': '21:00', 'to': '23:00', 'votes': 500}, {'name': 'A', 'dates': ['12-01', '12-31'], 'titles': ['Elf'], 'keywords': ['christmas'], 'only': True},
