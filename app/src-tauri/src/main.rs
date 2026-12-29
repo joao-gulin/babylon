@@ -459,7 +459,12 @@ fn timers(app: State<App>) -> Answer<Vec<TimerState>> {
 
 /// In the order of the catalog
 fn timer_states(root: &std::path::Path) -> Answer<Vec<TimerState>> {
-    let show = |unit: &str, keys: &str| system::run(root, 5, &["systemctl", "--user", "show", unit, "-p", keys]).unwrap_or_default();
+    let known = catalog::load(root)?.timers;
+    let units: Vec<String> = known.iter().flat_map(|t| [format!("{}.timer", t.id), format!("{}.service", t.id)]).collect();
+    // All in one call, because the page asks every five seconds
+    let mut args = vec!["systemctl", "--user", "show", "-p", "Id,LoadState,ActiveState,Result,NextElapseUSecRealtime,LastTriggerUSec,TimersMonotonic"];
+    args.extend(units.iter().map(String::as_str));
+    let shown = system::run(root, 10, &args).unwrap_or_default();
     // For jobs that repeat by interval, "show" counts from the start of the computer. This list has the clock time of all
     let list: serde_json::Value = system::run(root, 5, &["systemctl", "--user", "list-timers", "--output=json"]).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -468,23 +473,27 @@ fn timer_states(root: &std::path::Path) -> Answer<Vec<TimerState>> {
         // Written as systemd writes the others
         system::run(root, 5, &["env", "LC_ALL=C", "date", "-d", &format!("@{at}"), "+%a %F %T %Z"]).ok().filter(|_| at >= now).map(|t| t.trim().to_string())
     };
-    Ok(catalog::load(root)?.timers.into_iter().map(|t| {
+    Ok(known.into_iter().map(|t| {
         let unit = format!("{}.timer", t.id);
-        let timer = show(&unit, "LoadState,ActiveState,NextElapseUSecRealtime,LastTriggerUSec,TimersMonotonic");
-        let service = show(&format!("{}.service", t.id), "ActiveState,Result");
+        let (timer, service) = (about(&shown, &unit), about(&shown, &format!("{}.service", t.id)));
         let get = |text: &str, k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).unwrap_or_default().to_string();
-        let (enabled, running) = (get(&timer, "ActiveState") == "active", get(&service, "ActiveState") == "activating");
-        let next = get(&timer, "NextElapseUSecRealtime");
+        let (enabled, running) = (get(timer, "ActiveState") == "active", get(service, "ActiveState") == "activating");
+        let next = get(timer, "NextElapseUSecRealtime");
         TimerState {
-            installed: get(&timer, "LoadState") == "loaded",
+            installed: get(timer, "LoadState") == "loaded",
             enabled,
             running,
-            failed: !matches!(get(&service, "Result").as_str(), "success" | ""),
-            next: if enabled && next.is_empty() { clock(&unit).unwrap_or_else(|| interval(&timer, running)) } else { next },
-            last: get(&timer, "LastTriggerUSec"),
+            failed: !matches!(get(service, "Result").as_str(), "success" | ""),
+            next: if enabled && next.is_empty() { clock(&unit).unwrap_or_else(|| interval(timer, running)) } else { next },
+            last: get(timer, "LastTriggerUSec"),
             id: t.id,
         }
     }).collect())
+}
+
+/// The part about one unit, from what systemctl shows of several
+fn about<'a>(shown: &'a str, unit: &str) -> &'a str {
+    shown.split("\n\n").find(|part| part.lines().any(|l| l.strip_prefix("Id=") == Some(unit))).unwrap_or_default()
 }
 
 /// How often a timer repeats, from what systemctl shows of it. For when there is no next time yet, such as while the job runs
