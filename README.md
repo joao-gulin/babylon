@@ -21,6 +21,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 - [First-time setup](#first-time-setup)
 - [Using the app](#using-the-app)
 - [Your first channel](#your-first-channel)
+- [The TV guide](#the-tv-guide)
 - [Watch on a TV](#watch-on-a-tv)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Backups, updates, uninstall](#backups-updates-uninstall)
@@ -35,7 +36,7 @@ The name comes from Jorge Luis Borges' story *The Library of Babel*, a library t
 |---|---|
 | **Dashboard** | See processor and memory use of every container, heat, disk, battery, graphics card, and how many people are watching. Start, stop and restart containers |
 | **Library** | Search for films and shows, request them, follow requests and downloads, and see what you have and what is missing |
-| **Channels** | Design TV channels: which shows or films, how often, when the breaks come and what fills them |
+| **Channels** | A TV guide of every Tunarr channel: what is on, who is watching, watch or stop it. Also design channels: which shows or films, how often, when the breaks come and what fills them |
 | **Logs** | Live terminals that follow the containers side by side. Errors are red and counted |
 | **Tasks** | Run the included scripts with a button and read their output: backup, health check, adding shows, preparing commercials |
 | **Automation** | Turn the nightly and weekly jobs on or off, and see when they last ran |
@@ -186,6 +187,14 @@ A break then runs like on real TV: *back in a moment*, *tonight*, ads and promos
 
 **[docs/channels.md](docs/channels.md)** explains every setting, your own card backgrounds, commercials from the Internet Archive, and the command line.
 
+## The TV guide
+![The TV guide](docs/images/guide.png)
+
+**Channels > On air** shows every channel in Tunarr, also those not made in Babylon. **Later** moves three hours ahead. Click a programme to read about it.
+
+- **Watch** opens the channel in mpv, VLC or Celluloid, whichever is installed.
+- **Stop** ends the encoding of a channel, and asks first when somebody is watching. "Running for nobody" means the last viewer left and Tunarr has not stopped yet. It also helps when a channel keeps showing an error screen.
+
 ## Watch on a TV
 Use this computer's address in place of `COMPUTER`; `ip -4 addr` shows it.
 
@@ -266,7 +275,7 @@ The containers and the backup timer have names that start with `tv-`.
 ## For developers
 
     app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
-    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, seerr.rs, settings.rs, system.rs
+    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
     app/src-tauri/capabilities/   which window may use which command
     catalog.json            services, tasks and timers the app shows
     channels/examples/      starting points for new channels

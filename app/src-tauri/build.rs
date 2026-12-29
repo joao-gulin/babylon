@@ -5,7 +5,7 @@ fn main() {
         "project_info", "set_project_dir", "catalog", "containers", "stats", "health", "host",
         "container_action", "open_service", "run_task", "stop_task", "timers",
         "timer_action", "setup_checks", "save_settings", "logins", "follow_logs", "channels", "save_channel", "library", "discover", "media_details", "request_media",
-        "requests", "request_action", "downloads", "download_action", "titles", "search_missing", "coming",
+        "requests", "request_action", "downloads", "download_action", "titles", "search_missing", "coming", "tv_guide", "stop_channel", "watch_channel",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

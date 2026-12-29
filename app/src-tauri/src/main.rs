@@ -5,6 +5,7 @@ mod arr;
 mod seerr;
 mod settings;
 mod system;
+mod tunarr;
 
 use serde::Serialize;
 use std::{
@@ -200,19 +201,48 @@ fn coming(app: State<App>, from: String, to: String) -> arr::Both<arr::Coming> {
     arr::both(app.arrs(), |a| a.coming(&from, &to))
 }
 
-/// Pictures for the main window only, read from Sonarr's and Radarr's own folders
-fn cover(ctx: tauri::UriSchemeContext<'_, tauri::Wry>, request: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
-    let picture = (ctx.webview_label() == "main").then(|| ctx.app_handle().state::<App>().root().ok()).flatten()
-        .and_then(|root| std::fs::read(arr::poster(&root, request.uri().path())?).ok());
-    let mut answer = tauri::http::Response::new(vec![]);
-    match picture {
-        Some(bytes) => {
-            answer.headers_mut().insert("Content-Type", tauri::http::HeaderValue::from_static("image/jpeg"));
-            *answer.body_mut() = bytes;
-        }
-        None => *answer.status_mut() = tauri::http::StatusCode::NOT_FOUND,
+impl App {
+    fn tunarr(&self) -> Result<tunarr::Tunarr, String> {
+        Ok(tunarr::Tunarr::new(&self.service("tunarr")?.url.ok_or("Tunarr has no address in catalog.json")?))
     }
-    answer
+
+    /// /radarr/12 and /sonarr/12 are posters, /tunarr/images/x.png a channel's logo
+    fn picture(&self, path: &str) -> Option<Vec<u8>> {
+        match path.strip_prefix("/tunarr/") {
+            Some(logo) => self.tunarr().ok()?.logo(logo),
+            None => std::fs::read(arr::poster(&self.root().ok()?, path)?).ok(),
+        }
+    }
+}
+
+/// Pictures for the main window only. A logo comes over the network, so this must not hold up the page.
+fn cover(ctx: tauri::UriSchemeContext<'_, tauri::Wry>, request: tauri::http::Request<Vec<u8>>, answer: tauri::UriSchemeResponder) {
+    let (app, allowed) = (ctx.app_handle().clone(), ctx.webview_label() == "main");
+    std::thread::spawn(move || {
+        let picture = allowed.then(|| app.state::<App>().picture(request.uri().path())).flatten();
+        let reply = tauri::http::Response::builder();
+        answer.respond(match picture {
+            Some(bytes) => reply.header("Content-Type", tunarr::picture_type(&bytes)).body(bytes),
+            None => reply.status(404).body(vec![]),
+        }.expect("a fixed answer is valid"));
+    });
+}
+
+/// from and to: times like 2027-01-31T20:00:00.000Z
+#[tauri::command(async)]
+fn tv_guide(app: State<App>, from: String, to: String) -> Answer<Vec<tunarr::Channel>> {
+    app.tunarr()?.guide(&from, &to)
+}
+
+#[tauri::command(async)]
+fn stop_channel(app: State<App>, id: String) -> Answer<()> {
+    app.tunarr()?.stop(&id)
+}
+
+/// Open a channel in mpv or another video player
+#[tauri::command(async)]
+fn watch_channel(app: State<App>, id: String, name: String) -> Answer<()> {
+    app.tunarr()?.watch(&id, &name)
 }
 
 #[derive(Clone, Serialize)]
@@ -451,7 +481,7 @@ fn logins(app: State<App>) -> Answer<HashMap<String, String>> {
 
 fn main() {
     tauri::Builder::default()
-        .register_uri_scheme_protocol("cover", cover)
+        .register_asynchronous_uri_scheme_protocol("cover", cover)
         .manage(App::default())
         .setup(|app| {
             let saved = saved_dir(app.handle())?;
@@ -469,7 +499,7 @@ fn main() {
             project_info, set_project_dir, catalog, containers, stats, health, host, container_action,
             open_service, run_task, stop_task, timers, timer_action, setup_checks,
             save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, request_media, requests, request_action,
-            downloads, download_action, titles, search_missing, coming
+            downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start")

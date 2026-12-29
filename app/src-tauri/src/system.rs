@@ -94,6 +94,12 @@ pub struct Reply {
 /// Small HTTP call for the services on this machine; None when there is no answer.
 /// HTTP/1.0, so the answer simply ends when the connection does.
 pub fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>, seconds: u64) -> Option<Reply> {
+    let (code, body) = http_bytes(method, url, headers, body, seconds)?;
+    Some(Reply { code, body: String::from_utf8_lossy(&body).into_owned() })
+}
+
+/// The same for answers that are not text, like pictures
+pub fn http_bytes(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>, seconds: u64) -> Option<(u16, Vec<u8>)> {
     let rest = url.strip_prefix("http://")?;
     let (host, path) = rest.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap_or((rest, "/".into()));
     let address = if host.contains(':') { host.to_string() } else { format!("{host}:80") };
@@ -112,16 +118,16 @@ pub fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str
     let mut raw = Vec::new();
     // A timeout after the headers still tells us the service answers
     let _ = stream.take(16 << 20).read_to_end(&mut raw);
-    let text = String::from_utf8_lossy(&raw);
-    let code = text.split_whitespace().nth(1)?.parse().ok()?;
-    let body = text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
-    Some(Reply { code, body })
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(raw.len());
+    let code = String::from_utf8_lossy(&raw[..end]).split_whitespace().nth(1)?.parse().ok()?;
+    Some((code, raw.split_off((end + 4).min(raw.len()))))
 }
 
 /// Call to a service that answers in JSON. An empty answer becomes null.
 pub fn api(name: &str, method: &str, url: &str, key: &str, body: Option<Value>) -> Result<(u16, Value), String> {
     let body = body.map(|b| b.to_string());
-    let Reply { code, body } = http(method, url, &[("X-Api-Key", key)], body.as_deref(), 30).ok_or(format!("{name} does not answer"))?;
+    let headers = [("X-Api-Key", key)];
+    let Reply { code, body } = http(method, url, if key.is_empty() { &[] } else { &headers }, body.as_deref(), 30).ok_or(format!("{name} does not answer"))?;
     match serde_json::from_str(&body) {
         Ok(value) => Ok((code, value)),
         // Without this, an answer cut off by the time limit would look like an empty list
