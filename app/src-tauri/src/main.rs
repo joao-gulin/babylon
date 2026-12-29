@@ -459,24 +459,39 @@ fn timers(app: State<App>) -> Answer<Vec<TimerState>> {
 
 /// In the order of the catalog
 fn timer_states(root: &std::path::Path) -> Answer<Vec<TimerState>> {
-    let show = |unit: &str, keys: &str| -> HashMap<String, String> {
-        system::run(root, 5, &["systemctl", "--user", "show", unit, "-p", keys]).unwrap_or_default()
-            .lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect()
+    let show = |unit: &str, keys: &str| system::run(root, 5, &["systemctl", "--user", "show", unit, "-p", keys]).unwrap_or_default();
+    // For jobs that repeat by interval, "show" counts from the start of the computer. This list has the clock time of all
+    let list: serde_json::Value = system::run(root, 5, &["systemctl", "--user", "list-timers", "--output=json"]).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let clock = |unit: &str| {
+        let at = list.as_array()?.iter().find(|x| x["unit"] == unit)?["next"].as_u64()? / 1_000_000;
+        // Written as systemd writes the others
+        system::run(root, 5, &["env", "LC_ALL=C", "date", "-d", &format!("@{at}"), "+%a %F %T %Z"]).ok().filter(|_| at >= now).map(|t| t.trim().to_string())
     };
     Ok(catalog::load(root)?.timers.into_iter().map(|t| {
-        let timer = show(&format!("{}.timer", t.id), "LoadState,ActiveState,NextElapseUSecRealtime,LastTriggerUSec");
+        let unit = format!("{}.timer", t.id);
+        let timer = show(&unit, "LoadState,ActiveState,NextElapseUSecRealtime,LastTriggerUSec,TimersMonotonic");
         let service = show(&format!("{}.service", t.id), "ActiveState,Result");
-        let get = |m: &HashMap<String, String>, k: &str| m.get(k).cloned().unwrap_or_default();
+        let get = |text: &str, k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).unwrap_or_default().to_string();
+        let (enabled, running) = (get(&timer, "ActiveState") == "active", get(&service, "ActiveState") == "activating");
+        let next = get(&timer, "NextElapseUSecRealtime");
         TimerState {
             installed: get(&timer, "LoadState") == "loaded",
-            enabled: get(&timer, "ActiveState") == "active",
-            running: get(&service, "ActiveState") == "activating",
+            enabled,
+            running,
             failed: !matches!(get(&service, "Result").as_str(), "success" | ""),
-            next: get(&timer, "NextElapseUSecRealtime"),
+            next: if enabled && next.is_empty() { clock(&unit).unwrap_or_else(|| interval(&timer, running)) } else { next },
             last: get(&timer, "LastTriggerUSec"),
             id: t.id,
         }
     }).collect())
+}
+
+/// How often a timer repeats, from what systemctl shows of it. For when there is no next time yet, such as while the job runs
+fn interval(shown: &str, running: bool) -> String {
+    let find = |k: &str| shown.lines().find_map(|l| l.strip_prefix("TimersMonotonic={ ")?.strip_prefix(k)?.split(" ;").next());
+    if let Some(t) = find("OnUnitInactiveUSec=") { return format!("{t} after {} ends", if running { "this run" } else { "a run" }); }
+    find("OnUnitActiveUSec=").map_or(String::new(), |t| format!("every {t}"))
 }
 
 #[tauri::command(async)]
