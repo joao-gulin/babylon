@@ -30,7 +30,7 @@ function drawChannels(list) {
     const edit = el('button', { textContent: 'Edit', onclick: () => editChannel(id, s) }); edit.dataset.key = id + 'edit';
     return el('div', { className: 'card' }, el('h3', { textContent: `${s.number}  ${s.name}` }), el('p', { textContent: what.length > 140 ? what.slice(0, 139) + '…' : what }),
       el('span', { className: 'dot ' + (taken ? 'bad' : changed ? 'warn' : on ? 'good' : ''), textContent: !library ? 'Checking' : taken ? `Number ${s.number} is used by ${there.name}` : changed ? `On air as ${mine.number} ${mine.name}. Apply look to change it` : on ? 'On air' : 'Not built yet' }),
-      el('div', { className: 'row' }, edit, run('preview', 'Preview'), run('cards', 'Draw cards'), run('build', on ? 'Rebuild' : 'Build'), ...(on ? [run('look', 'Apply look'), run('clips', 'New clips'), ...(s.tunarr_id ? [run('restore', 'Put back')] : []), run('remove', 'Take off air')] : [])));
+      el('div', { className: 'row' }, edit, run('preview', 'Preview'), run('cards', 'Draw cards'), run('build', on ? 'Rebuild' : 'Build'), ...(on ? [...(s.kind === 'movies' ? [run('continue', 'Plan ahead')] : []), run('look', 'Apply look'), run('clips', 'New clips'), ...(s.tunarr_id ? [run('restore', 'Put back')] : []), run('remove', 'Take off air')] : [])));
   });
   // Channels in Tunarr without a settings file, for example from before Babylon
   const known = new Set(list.map(({ settings: s }) => s && onAir(s)));
@@ -53,14 +53,6 @@ $('#newchannel').onsubmit = async e => {
 const field = (label, input) => el('label', {}, label, input);
 const lines = text => text.split('\n').map(x => x.trim()).filter(Boolean);
 const asLines = v => (Array.isArray(v) ? v : v ? [v] : []).join('\n');
-function ruleText(r) {
-  const t = [], say = (key, before) => { if (r[key]?.length) t.push(before + r[key].join(', ')); };
-  if (r.new_releases != null) t.push(`new this year, and last year's until there are ${r.new_releases} new ones`);
-  say('genres', 'one of '); say('all_genres', 'all of '); say('without_genres', 'not '); say('languages', 'made in '); say('without_languages', 'not made in '); say('audio', 'with sound in ');
-  if (r.years) t.push(`${r.years[0]} to ${r.years[1]}`);
-  if (r.votes) t.push(`at least ${r.votes} votes`);
-  return `${r.order}. ` + (t.join('; ') || 'everything that is left');
-}
 async function editChannel(id, old) {
   if (!library) await loadLibrary(); // without it the form still works, but suggests no names
   const s = structuredClone(old), box = $('#editor .fields'), get = {};
@@ -71,17 +63,29 @@ async function editChannel(id, old) {
   const b = { per_program: 2, minutes: 2.5, only_over_minutes: 15, ...s.breaks }, mix = { ads: 60, promos: 20, bumps: 20, ...s.mix }, clips = s.clips || {}, look = s.cards || {}, colors = look.colors || ['#12305c', '#0b1220'];
   const parts = [two(text('name', 'Name', s.name, { required: true }), number('number', 'Channel number', s.number, 1, 9999))];
 
+  box.oninput = box.onchange = null;
   if (s.kind === 'movies') {
     const m = s.movies || {}, chosen = new Set(m.genres || []), without = new Set(m.without_genres || []);
     const genres = (title, set) => field(title, el('div', { className: 'chips' }, ...[...new Set([...(library?.genres || []), ...set])].sort().map(g => { const i = el('input', { type: 'checkbox', checked: set.has(g), onchange: () => { i.checked ? set.add(g) : set.delete(g); } }); return el('label', {}, i, g); })));
     const only = el('input', { type: 'checkbox', checked: !!m.only_listed });
-    const rules = m.rules?.length ? m.rules : null; // made in the file or by an AI assistant; genres and years are in the rules then
-    parts.push(head('Films'), ...(rules ? [el('p', { className: 'muted', textContent: 'This channel shares the films with your other channels: each film goes to the first rule that fits. "Always include" keeps a film here. Change the rules in the file.' }), el('ul', {}, ...rules.map(r => el('li', { textContent: ruleText(r) })))]
-      : [el('label', { className: 'check' }, only, 'Only the films listed under "Always include"'), genres('Genres (none chosen means all)', chosen), genres('Leave out these genres', without)]),
+    const rules = structuredClone(m.rules || []), items = structuredClone(s.programme || []), shared = rules.length > 0;
+    const [preview, again] = filmPreview(id, () => collect());
+    // Rules start from the simple choices, so nothing is lost
+    const share = el('button', { type: 'button', textContent: 'Share films with your other channels by rules', onclick: () => {
+      const now = collect(), { genres: g, without_genres: w, years: y, only_listed, ...kept } = now.movies;
+      editChannel(id, { ...now, movies: { ...kept, rules: [{ order: 1, ...(g?.length ? { genres: g } : {}), ...(w?.length ? { without_genres: w } : {}), ...(y && (y[0] > 1900 || y[1] < 2100) ? { years: y } : {}) }] } });
+    } });
+    parts.push(el('datalist', { id: 'genrenames' }, ...(library?.genres || []).map(n => el('option', { value: n }))), el('datalist', { id: 'languagenames' }, ...LANGUAGE_NAMES.map(n => el('option', { value: n }))), head('Films'),
+      ...(shared ? [el('p', { className: 'muted', textContent: 'Every film is on one channel only: the one that always includes it, or else the one with the first rule that fits. Changing a rule can move films to and from your other channels, so build those too.' }), ruleEditor(rules, again)]
+        : [el('label', { className: 'check' }, only, 'Only the films listed under "Always include"'), genres('Genres (none chosen means all)', chosen), genres('Leave out these genres', without),
+          two(number('from', 'From year', m.years?.[0] ?? 1900, 0, 9999), number('to', 'To year', m.years?.[1] ?? 2100, 0, 9999)), share]),
+      two(area('include', 'Always include, one title per line, with (year) if you like', m.include), area('exclude', 'Never include, one title per line', m.exclude)),
       number('repeat', 'Hours before a film comes back, 0 for any time', s.repeat_after_hours ?? 0, 0, 336),
-      ...(rules ? [] : [two(number('from', 'From year', m.years?.[0] ?? 1900, 0, 9999), number('to', 'To year', m.years?.[1] ?? 2100, 0, 9999))]),
-      two(area('include', 'Always include, one title per line, with (year) if you like', m.include), area('exclude', 'Never include, one title per line', m.exclude)));
-    get.content = () => ({ repeat_after_hours: get.repeat(), movies: { ...m, ...(rules ? {} : { only_listed: only.checked, genres: [...chosen], without_genres: [...without], years: [get.from(), get.to()] }), include: get.include(), exclude: get.exclude() } });
+      head('Programme'), el('p', { className: 'muted', textContent: 'What is on when: cartoons in the morning, a big film at nine, Christmas films in December, a marathon. The first one in the list that fits the moment goes first; the rest of the time any film can come.' }), programmeEditor(items, again),
+      head('What this gives'), preview);
+    box.oninput = again; box.onchange = again;
+    get.content = () => { const { rules: _, ...rest } = m;
+      return { repeat_after_hours: get.repeat(), programme: items, movies: { ...rest, ...(shared ? (rules.length ? { rules } : {}) : { only_listed: only.checked, genres: [...chosen], without_genres: [...without], years: [get.from(), get.to()] }), include: get.include(), exclude: get.exclude() } }; };
   } else {
     const groups = structuredClone(s.groups || []), holder = el('div');
     const names = el('datalist', { id: 'shownames' }, ...(library?.shows || []).map(n => el('option', { value: n })));
@@ -114,8 +118,7 @@ async function editChannel(id, old) {
   box.replaceChildren(...parts); box.scrollTop = 0;
   $('#editor h2').textContent = `channels/${id}.json`; $('#editor .problem').textContent = '';
 
-  $('#editor form').onsubmit = async e => {
-    e.preventDefault();
+  function collect() {
     const words = v => v.split(/[\s,]+/).filter(Boolean), out = { ...s, name: get.name(), number: get.number(), ...get.content(), start_every_minutes: get.start(),
       breaks: { ...s.breaks, per_program: get.per(), minutes: get.minutes(), only_over_minutes: get.over() }, mix: { ads: get.ads(), promos: get.promos(), bumps: get.bumps() },
       cards: { ...look, break_out: get.out(), break_in: get.in(), tonight: get.tonight(), colors: [get.color0(), get.color1()] } };
@@ -125,9 +128,14 @@ async function editChannel(id, old) {
     put(out, 'logo', get.logo()); put(out, 'encoding', encoding.value); put(out, 'audio', words(get.audio())); put(out, 'subtitles', words(get.subtitles()));
     out.clips = { ...clips }; for (const k of ['ads', 'promos', 'bumps']) put(out.clips, k, get[k + 'dir']());
     if (!Object.keys(out.clips).length) delete out.clips;
+    if (!out.programme?.length) delete out.programme;
+    return out;
+  }
+  $('#editor form').onsubmit = async e => {
+    e.preventDefault(); const out = collect();
     if (out.groups && !out.groups.some(g => g.shows.length)) { $('#editor .problem').textContent = 'Add at least one show.'; return; }
     try { await invoke('save_channel', { id, settings: out }); $('#editor').close(); loadChannels(); } catch (x) { $('#editor .problem').textContent = x; }
   };
-  $('#editor').showModal();
+  if (!$('#editor').open) $('#editor').showModal();
 }
 $('#editcancel').onclick = () => $('#editor').close();

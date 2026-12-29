@@ -69,6 +69,12 @@ class OneChannelPerFilm(unittest.TestCase):
         self.channels['fun']['movies']['rules'] = [{'order': 0, 'audio': ['por'], 'votes': 100}]
         self.assertEqual(self.place(self.film('A', 2000, [], audio=['por'], votes=100), self.film('B', 2000, [], audio=['por'], votes=99), self.film('C', 2000, [], votes=100))[0], {'A': 'fun', 'B': 'rest', 'C': 'rest'})
 
+    def test_what_jellyfin_knows(self):
+        films = [{'uuid': n, 'externalId': n + '-1'} for n in 'abcd']
+        video = lambda width, kind: {'Type': 'Video', 'Width': width, 'VideoRange': kind}
+        items = [{'Id': 'a1', 'MediaStreams': [video(3840, 'HDR'), {'Type': 'Audio', 'Language': 'por'}, {'Type': 'Audio'}]}, {'Id': 'b1', 'MediaStreams': [video(1920, 'HDR')]}, {'Id': 'c1', 'MediaStreams': []}]
+        self.assertEqual(ch.stream_facts(films, items), {'a': {'audio': ['por'], 'hdr4k': True}, 'b': {'audio': [], 'hdr4k': False}})
+
     def test_rules_are_checked(self):
         for wrong in ({}, [{}], [{'order': 1, 'genre': ['Comedy']}], [{'order': 1, 'genres': 'Comedy'}], [{'order': 1, 'years': [1990]}], [{'order': 1, 'votes': '5'}]):
             self.assertTrue(ch.check(config(kind='movies', movies={'rules': wrong})), wrong)
@@ -76,33 +82,113 @@ class OneChannelPerFilm(unittest.TestCase):
             self.assertEqual(ch.check(c), [])
 
 
-class Repeats(unittest.TestCase):
-    def lineup(self, films, showings):
-        """Every film in two parts with a break, on a grid of 10. Film 0 ends 3 late and the next one makes up for it."""
-        out = [{'type': 'flex', 'duration': 5}]
-        for n in range(films * showings):
-            late = 3 if n % films == 0 else -3 if n % films == 1 else 0
-            out += [{'type': 'custom', 'id': n % films, 'duration': 4}, {'type': 'flex', 'duration': 2}, {'type': 'custom', 'id': n % films, 'duration': 5, 'startOffsetMs': 4}, {'type': 'flex', 'duration': 9 + late}]
-        return out
+class Planning(unittest.TestCase):
+    """The calendar of a film channel. Times are local, as in the settings."""
+    HOUR = 60 * ch.MINUTE
 
-    def test_gap_is_held(self):
-        old = self.lineup(12, 9)
-        ch.random.Random(1).shuffle(old[1:])
-        before = {3: -20, 4: -40}
-        new, shortest = ch.spread_out(old, 140, 10, 0, before)
-        self.assertGreaterEqual(shortest, 140)
-        self.assertGreaterEqual(ch.closest(ch.airings(new, 0), before), 140)
-        self.assertEqual(sorted(map(str, new)), sorted(map(str, old)))
-        for i, x in enumerate(new):  # both halves of a film stay together
-            if x.get('startOffsetMs'):
-                self.assertEqual(new[i - 2]['id'], x['id'])
-        self.assertTrue(all((at - 5) % 10 in (0, 3) for at, _ in ch.airings(new, 0)))
+    def at(self, text):
+        return int(dt.datetime.fromisoformat(text).timestamp() * 1000)
 
-    def test_too_few_films(self):
-        self.assertLess(ch.spread_out(self.lineup(3, 5), 1000, 10)[1], 1000)
+    def plan(self, films, items, fits, days=7, gap=48, before={}, start='2027-01-04T00:00'):
+        start = self.at(start)
+        return ch.programme.plan(films, items, fits, start, start + days * 24 * self.HOUR, gap * self.HOUR, before, ch.random.Random(1))
 
-    def test_no_repeat_at_all(self):
-        self.assertEqual(ch.spread_out(self.lineup(3, 1), 50, 10)[1], float('inf'))
+    def when(self, at):
+        return dt.datetime.fromtimestamp(at / 1000)
+
+    def films(self, n, hours=2, name='f'):
+        return {f'{name}{i}': int(hours * self.HOUR) for i in range(n)}
+
+    def test_gap_is_held_and_every_film_has_its_turn(self):
+        films, before = self.films(40), {'f1': self.at('2027-01-03T20:00')}
+        out = self.plan(films, [], [], before=before)
+        self.assertGreaterEqual(ch.closest(out, before), 48 * self.HOUR)
+        self.assertEqual({f for _, f in out}, set(films))
+        self.assertTrue(all(b[0] - a[0] == films[a[1]] for a, b in zip(out, out[1:])))
+
+    def test_too_few_films_still_fill_the_day(self):
+        out = self.plan(self.films(3), [], [])
+        self.assertEqual(len(out), 84)
+        self.assertTrue(all(a[1] != b[1] for a, b in zip(out, out[1:])))
+
+    def test_times_of_day(self):
+        films = {**self.films(16, 1.5, 'kid'), **self.films(40, 2), **self.films(12, 2, 'fear')}
+        items = [{'name': 'Morning', 'from': '06:00', 'to': '12:00'}, {'name': 'Night', 'from': '23:00', 'to': '04:00', 'only': True}]
+        out = self.plan(films, items, [[f for f in films if f.startswith(x)] for x in ('kid', 'fear')])
+        morning = [f for at, f in out if 6 <= self.when(at).hour < 12]
+        self.assertTrue(all(f.startswith('kid') for f in morning), morning)
+        fear = [self.when(at).hour for at, f in out if f.startswith('fear')]
+        self.assertTrue(fear and all(h >= 23 or h < 4 for h in fear), fear)
+        self.assertGreaterEqual(ch.closest(out, {}), 48 * self.HOUR)
+
+    def test_a_film_ends_when_the_evening_film_should_begin(self):
+        films = {**self.films(20, 2), **self.films(20, 1.5, 'short'), **self.films(14, 2, 'big')}
+        out = self.plan(films, [{'name': 'Evening', 'from': '21:00', 'to': '21:40'}], [[f for f in films if f.startswith('big')]])
+        begins = [at for at, f in out if f.startswith('big') and self.when(at).strftime('%H:%M') in ('21:00', '21:10', '21:20', '21:30')]
+        self.assertGreaterEqual(len(begins), 6)
+
+    def test_season(self):
+        films, item = {**self.films(30), **self.films(5, 2, 'xmas')}, {'name': 'Christmas', 'dates': ['12-01', '12-31'], 'only': True}
+        out = self.plan(films, [item], [[f for f in films if f.startswith('xmas')]], days=20, start='2026-12-20T00:00')
+        shown = [self.when(at) for at, f in out if f.startswith('xmas')]
+        self.assertGreater(len([d for d in shown if d.month == 12]), 20)
+        self.assertEqual([d for d in shown if d.month == 1], [])
+
+    def test_marathon(self):
+        films, item = {**self.films(40), 'one': 3 * self.HOUR, 'two': 3 * self.HOUR, 'three': 4 * self.HOUR}, {'name': 'Rings', 'days': ['sat'], 'from': '18:00', 'to': '22:00', 'in_order': True}
+        out = self.plan(films, [item], [['one', 'two', 'three']])
+        names = [f for _, f in out]
+        i = next(i for i in range(len(names)) if names[i:i + 3] == ['one', 'two', 'three'])
+        self.assertEqual(self.when(out[i][0]).weekday(), 5)
+        self.assertGreaterEqual(ch.closest(out, {}), 48 * self.HOUR)  # its films stay free before and after it
+        # The kept days end after the first film: the others still come, and the first does not come again
+        begin = out[i][0]
+        rest = ch.programme.plan(films, [item], [['one', 'two', 'three']], begin + films['one'], begin + 24 * self.HOUR, 48 * self.HOUR, {'one': begin}, ch.random.Random(2))
+        self.assertEqual([f for _, f in rest][:2], ['two', 'three'])
+        self.assertNotIn('one', [f for _, f in rest])
+
+    def test_when(self):
+        on = lambda text, **item: ch.programme.active(item, self.at(text))
+        late = {'from': '22:00', 'to': '04:00', 'days': ['fri']}
+        self.assertTrue(on('2027-01-08T23:00', **late) and on('2027-01-09T03:50', **late))
+        self.assertFalse(on('2027-01-08T03:00', **late) or on('2027-01-09T23:00', **late) or on('2027-01-08T12:00', **late))
+        winter = {'dates': ['12-20', '01-06']}
+        self.assertTrue(on('2026-12-31T10:00', **winter) and on('2027-01-06T10:00', **winter))
+        self.assertFalse(on('2027-01-07T10:00', **winter))
+        self.assertTrue(on('2027-01-16T10:00', dates=['2027-01-16', '2027-01-17']))
+        self.assertFalse(on('2028-01-16T10:00', dates=['2027-01-16', '2027-01-17']))
+
+    def test_programme_is_checked(self):
+        movies = lambda item: ch.check(config(kind='movies', movies={}, programme=[item]))
+        for good in ({'name': 'A', 'from': '21:00', 'to': '23:00', 'votes': 500}, {'name': 'A', 'dates': ['12-01', '12-31'], 'titles': ['Elf'], 'keywords': ['christmas'], 'only': True},
+                     {'name': 'A', 'days': ['sat'], 'titles': ['One', 'Two'], 'in_order': True}):
+            self.assertEqual(movies(good), [])
+        for wrong in ({'genres': ['Horror']}, {'name': 'A'}, {'name': 'A', 'from': '21:00', 'genres': ['Horror']}, {'name': 'A', 'from': '9', 'to': '10', 'votes': 1}, {'name': 'A', 'days': ['saturday'], 'votes': 1},
+                      {'name': 'A', 'dates': ['12-01', '2027-01-01'], 'votes': 1}, {'name': 'A', 'dates': ['13-01', '13-02'], 'votes': 1}, {'name': 'A', 'genre': ['Horror']}, {'name': 'A', 'titles': ['One'], 'in_order': True}):
+            self.assertTrue(movies(wrong), wrong)
+        self.assertTrue(ch.check(config(programme=[{'name': 'A', 'votes': 1}])))
+
+
+class KeepingDays(unittest.TestCase):
+    def film(self, name, first=4, second=5, rest=9):
+        return [{'type': 'custom', 'id': name, 'duration': first, 'startOffsetMs': 0}, {'type': 'flex', 'duration': 2}, {'type': 'custom', 'id': name, 'duration': second, 'startOffsetMs': first}, {'type': 'flex', 'duration': rest}]
+
+    def test_pieces_fill_the_grid(self):
+        out = ch.programme.pieces([{'type': 'flex', 'duration': 5}, *self.film('a', rest=12), *self.film('b', rest=6), *self.film('a')], 10)
+        self.assertEqual({k: sum(x['duration'] for x in v) for k, v in out.items()}, {'a': 20, 'b': 20})
+        self.assertEqual([x['id'] for x in out['a'] if x['type'] == 'custom'], ['a', 'a'])
+
+    def test_kept(self):
+        lineup = [x for n in 'abcd' for x in self.film(n)]  # 20 each, 80 in all
+        names = lambda found: (found[0], ''.join(p[0]['id'] for p in found[1]))
+        keep = lambda now, until, films='abcd': names(ch.programme.kept(lineup, 100, now, until, set(films), 10))
+        self.assertEqual(keep(125, 160), (120, 'bc'))
+        self.assertEqual(keep(120, 121), (120, 'b'))
+        self.assertEqual(keep(165, 220), (160, 'dab'))       # the schedule runs again
+        self.assertEqual(keep(1065, 1100), (1060, 'ab'))     # many times later
+        self.assertEqual(keep(125, 200, 'abc'), (120, 'bc'))  # d has left the channel
+        self.assertEqual(keep(125, 200, 'acd'), (None, ''))
+        self.assertEqual(keep(50, 90), (None, ''))
 
     def test_last_shown_when_the_schedule_runs_again(self):
         lineup = [{'type': 'content', 'id': 'a', 'duration': 10}, {'type': 'content', 'id': 'b', 'duration': 10}]

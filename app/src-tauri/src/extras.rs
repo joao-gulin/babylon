@@ -49,6 +49,7 @@ pub fn run(root: &Path, what: &str, action: &str, values: &Value) -> Result<Stri
         ("nas", "add" | "remove") => "nas.py",
         ("containers", "find" | "take") => "import-containers.py",
         ("automations", "list" | "save" | "switch" | "delete") => "automation.py",
+        ("channel", "try") => "channel.py",
         _ => return Err(format!("Unknown action {what} {action}")),
     };
     let failed = |e: std::io::Error| format!("{script}: {e}");

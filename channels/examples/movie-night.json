@@ -3,6 +3,11 @@
   "number": 11,
   "kind": "movies",
   "movies": { "genres": [], "without_genres": [], "years": [1900, 2100], "include": [], "exclude": [] },
+  "programme": [
+    { "name": "Christmas", "dates": ["12-01", "12-31"], "keywords": ["christmas"], "only": true },
+    { "name": "Family mornings", "from": "06:00", "to": "12:00", "genres": ["Animation", "Family"] },
+    { "name": "Late horror", "from": "23:00", "to": "04:00", "genres": ["Horror"] }
+  ],
   "start_every_minutes": 10,
   "breaks": { "per_program": 1, "minutes": 2, "only_over_minutes": 60 },
   "mix": { "ads": 70, "promos": 30, "bumps": 0 },

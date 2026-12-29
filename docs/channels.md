@@ -66,7 +66,7 @@ The **Channels** page also lists the channels in Tunarr that have no settings fi
 A film needs one of `genres` (an empty list means all), none of `without_genres`, and a year in the range. `include` goes past those rules, and `exclude` past everything. Two films with the same title? Write the year: `"A Film (1999)"`. With `"only_listed": true` the channel has the films in `include` and no others.
 
 ### A film comes back too soon
-`"repeat_after_hours": 72` puts the films in such an order that one comes back after 72 hours at the earliest. It also counts what was on before you pressed Build. With too few films Babylon gets as close as it can, and the output says how close. 0, or leaving it out, keeps Tunarr's own mix.
+`"repeat_after_hours": 72` puts the films in such an order that one comes back after 72 hours at the earliest. It also counts what was on before you pressed Build. With too few films Babylon gets as close as it can, and the output says how close. With 0, or without it, Babylon still tries to keep three hours.
 
 ### Every film on one channel
 Channels with `rules` share the films between them, so no film is on two of them. A film goes to the channel that has it in `include`; otherwise to the first rule that fits, lowest `order` first. Example for three channels:
@@ -84,14 +84,40 @@ A rule fits when everything in it is true. A rule with only an `order` takes wha
 | `new_releases` | Films of this year. Last year's stay until there are this many new ones, so the channel is not empty in January |
 | `languages`, `without_languages` | The original language, in English words: `"Korean"`. From Radarr |
 | `audio` | The file has sound in this language: `"por"` |
+| `keywords` | About one of these: `"christmas"`. TMDB's keywords, from Radarr |
 | `votes` | At least this many votes on TMDB, a sign of how popular a film is. From Radarr |
 
 - `exclude` keeps a film off this channel; the next rule that fits gets it. `only_listed`, and `genres` and `years` outside the rules, do nothing here.
 - `"without_4k_hdr": true` keeps out films that are heavy to convert.
 - Films with only a foreign dub (neither the original language nor the first `audio` language of a channel) are left out.
 - The output of Preview lists the films that are on no channel, and why.
-- After changing the rules, build all channels that share. New films join at the next Build; an automation can do that every week.
-- Preview takes up to half a minute the first time each day, because Tunarr reads the files.
+- After changing the rules, build all channels that share. New films join when you press Build or Plan ahead; an automation can do that every week.
+- What a file sounds and looks like comes from Jellyfin, so let Jellyfin scan new films first.
+
+### What is on when
+A film channel can have a `programme`. The app has a form for it, and shows at once which films fit:
+
+    "programme": [
+      { "name": "Christmas", "dates": ["12-01", "12-31"], "keywords": ["christmas"], "only": true },
+      { "name": "Space marathon", "dates": ["2027-01-16", "2027-01-16"], "from": "14:00", "to": "18:00", "titles": ["Part One", "Part Two"], "in_order": true },
+      { "name": "Cartoons", "from": "06:00", "to": "12:00", "genres": ["Animation"] },
+      { "name": "Big film", "from": "21:00", "to": "21:40", "votes": 5000 },
+      { "name": "Horror", "days": ["fri", "sat"], "from": "23:00", "to": "04:00", "genres": ["Horror"] }
+    ]
+
+| Word | Meaning |
+|---|---|
+| `from`, `to` | Films that **start** between these times. After midnight still belongs to the day before |
+| `days` | `mon` to `sun` |
+| `dates` | Month and day for every year, or a full date for once |
+| `titles`, and all words of a rule | Which films. A film in `titles` always fits |
+| `only` | These films are on at no other time |
+| `in_order` | A marathon: the titles one after the other. They stay off the channel before it, for as long as `repeat_after_hours` |
+
+The first item that fits the moment and has a film ready goes first, so put special days at the top. When its films were all on a short time ago, another film comes. Babylon chooses films that end close to the moment the next item begins, so a big film at nine can start some minutes later.
+
+### Build or Plan ahead
+**Build** makes the whole schedule again, from now. **Plan ahead** (`channel.py continue NAME`) keeps the coming three days as they are and plans up to 30 days after them, with new films and changed settings. Players keep a copy of the guide, and it stays right this way. Use it for a weekly automation. Without either, the schedule starts again from its beginning after 30 days, and its times of day no longer fit. Both are for film channels; a channel with shows has only Build.
 
 ## Breaks
 

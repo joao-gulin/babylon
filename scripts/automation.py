@@ -22,7 +22,7 @@ HOURS = (1, 2, 3, 4, 6, 8, 12)  # they divide the day, so the times are the same
 ARR = {'film': ('radarr', 'movie'), 'episode': ('sonarr', 'series')}
 CHECK_MINUTES = {'new': 10, 'down': 5}
 # Tasks hidden from the Tasks page that make sense here. The others need a person.
-CHANNEL_TASKS = ('channel-build', 'channel-clips', 'channel-cards')
+CHANNEL_TASKS = ('channel-build', 'channel-continue', 'channel-clips', 'channel-cards')
 VIEWERS_HOURS = 6
 
 

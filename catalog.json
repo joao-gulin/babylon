@@ -326,6 +326,24 @@
    "confirm": "This makes a new schedule for the channel, and replaces changes made in Tunarr's schedule editor. Continue?"
   },
   {
+   "id": "channel-continue",
+   "group": "Channels",
+   "name": "Plan ahead",
+   "about": "Keeps the coming three days and plans the weeks after them again, with new films and changed settings. For film channels.",
+   "command": [
+    "scripts/channel.py",
+    "continue",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ]
+  },
+  {
    "id": "channel-clips",
    "group": "Channels",
    "name": "New clips",
