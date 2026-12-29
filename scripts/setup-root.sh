@@ -4,10 +4,12 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo"; exit 1; }
 U=${SUDO_USER:-$(id -nu "${PKEXEC_UID:?Run this with sudo from your own account}")}
 LAN=${LAN:-$(ip -4 route show scope link | awk '$1 ~ /\// && $3 !~ /^(docker|br-|veth|virbr|tun|tailscale)/ {print $1; exit}')}; [ -n "$LAN" ] || { echo "Set LAN, for example LAN=192.168.1.0/24"; exit 1; }
+# A new Arch has no package lists yet. Lists that are there stay as they are: new ones without an update of the system can break it.
+arch_lists() { compgen -G "/var/lib/pacman/sync/*.db" >/dev/null || pacman -Sy; }
 install_docker() {
   echo "Installing Docker..."
   if [ -e /run/ostree-booted ]; then echo "This system installs packages in its own way: add Docker with Compose yourself, then try again"; exit 1
-  elif command -v pacman >/dev/null; then pacman -S --needed --noconfirm docker docker-compose docker-buildx || { echo "If a file was not found, update the system first, then try again"; exit 1; }
+  elif command -v pacman >/dev/null; then arch_lists; pacman -S --needed --noconfirm docker docker-compose docker-buildx || { echo "If a file was not found, update the system first, then try again"; exit 1; }
   elif command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive; . /etc/os-release
     # Systems made from Ubuntu or Debian use the packages of the one they come from
@@ -30,9 +32,11 @@ install_tools() {
   [ ${#need[@]} -gt 0 ] || return 0
   echo "Installing ${need[*]}..."
   if [ -e /run/ostree-booted ]; then return 1
-  elif command -v pacman >/dev/null; then pacman -S --needed --noconfirm "${need[@]/python3/python}"
+  elif command -v pacman >/dev/null; then arch_lists; pacman -S --needed --noconfirm "${need[@]/python3/python}"
   elif command -v apt-get >/dev/null; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -yq "${need[@]}"
-  elif command -v dnf >/dev/null; then . /etc/os-release; [ "$ID" = fedora ] && need=("${need[@]/ffmpeg/ffmpeg-free}"); dnf install -y "${need[@]}"
+  elif command -v dnf >/dev/null; then . /etc/os-release; [ "$ID" = fedora ] && need=("${need[@]/ffmpeg/ffmpeg-free}")
+    # One by one: RHEL and its relatives have no ffmpeg of their own, and that must not hold up the others
+    local p bad=0; for p in "${need[@]}"; do dnf install -y "$p" || bad=1; done; return $bad
   elif command -v zypper >/dev/null; then zypper --non-interactive install "${need[@]}"
   else return 1; fi
 }
