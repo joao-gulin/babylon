@@ -3,7 +3,7 @@
 use crate::{arr::read_key, system::api};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::{path::Path, thread};
+use std::{path::Path, sync::Mutex, thread};
 
 pub struct Prowlarr {
     base: String,
@@ -115,6 +115,11 @@ const ASKS: &str = "info_flaresolverr";
 const SEARCHES: &str = "Searches only (Babylon)";
 fn asks_for_helper(v: &Value) -> bool {
     list(&v["fields"]).any(|f| f["name"] == ASKS)
+}
+/// Whether it has films, and usual shows. One with only anime does not tell of other shows.
+fn films_and_shows(v: &Value) -> [bool; 2] {
+    let ids: Vec<u64> = list(&v["capabilities"]["categories"]).flat_map(|c| std::iter::once(c).chain(list(&c["subCategories"]))).filter_map(|c| c["id"].as_u64()).collect();
+    [ids.contains(&2000), [5030, 5040, 5045].iter().any(|i| ids.contains(i))]
 }
 fn tags(v: &Value) -> Vec<u64> {
     list(&v["tags"]).filter_map(Value::as_u64).collect()
@@ -292,26 +297,40 @@ impl Prowlarr {
             let id = new["id"].as_u64().ok_or("Prowlarr did not say where it saved this")?;
             return self.repair(&new, &helpers).inspect_err(|_| { let _ = self.action(id, "delete"); });
         }
-        let v = self.searches_only(self.working(&v, &helpers)?, &helpers)?;
+        let v = self.working(&v, &helpers)?;
         self.call(method, &format!("{path}?forceSave=true"), Some(v)).map(|_| ())
     }
 
-    /// FlareSolverr opens a browser each time Sonarr and Radarr look for new releases, day and night. Such an indexer
-    /// is only for searches, as long as another one tells what is new.
-    fn searches_only(&self, mut v: Value, helpers: &[Helper]) -> Result<Value, String> {
-        if !current(&v, helpers).is_some_and(|h| h.name.eq_ignore_ascii_case("flaresolverr")) { return Ok(v); }
-        let profiles = self.call("GET", "/appprofile", None)?;
-        let quiet = |id: &Value| list(&profiles).any(|p| p["id"] == *id && p["enableRss"] == false);
-        let others = self.call("GET", "/indexer", None)?;
-        let told = list(&others).any(|o| o["id"] != v["id"] && o["enable"] == true && !quiet(&o["appProfileId"])
-            && !current(o, helpers).is_some_and(|h| h.name.eq_ignore_ascii_case("flaresolverr")));
-        if quiet(&v["appProfileId"]) || !told { return Ok(v); }
-        let profile = match list(&profiles).find(|p| p["name"] == SEARCHES) {
-            Some(p) => p.clone(),
-            None => self.call("POST", "/appprofile", Some(json!({"name": SEARCHES, "enableRss": false, "enableAutomaticSearch": true, "enableInteractiveSearch": true, "minimumSeeders": 1})))?,
-        };
-        v["appProfileId"] = profile["id"].clone();
-        Ok(v)
+    /// FlareSolverr opens a browser each time Sonarr and Radarr look for new releases, day and night. Such an indexer is only
+    /// for searches, as long as others tell what is new, for films as well as shows. Looks at all of them again after each
+    /// change, so that one also gets its old job back. What does not work out here waits for the next time.
+    pub fn settle(&self) {
+        static ONE: Mutex<()> = Mutex::new(());  // "Test all" comes here several times at once
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let helpers = self.helpers();
+        let (Ok(profiles), Ok(all)) = (self.call("GET", "/appprofile", None), self.call("GET", "/indexer", None)) else { return };
+        let slow = |v: &Value| current(v, &helpers).is_some_and(|h| h.name.eq_ignore_ascii_case("flaresolverr"));
+        let usual = profiles[0]["id"].clone();
+        let mut ours = list(&profiles).find(|p| p["name"] == SEARCHES).map(|p| p["id"].clone());
+        let tells = |v: &Value| v["enable"] == true && !slow(v) && (ours.as_ref() == Some(&v["appProfileId"]) || list(&profiles).any(|p| p["id"] == v["appProfileId"] && p["enableRss"] == true));
+        let told: Vec<bool> = (0..2).map(|kind| list(&all).any(|v| tells(v) && films_and_shows(v)[kind])).collect();
+        for v in list(&all) {
+            let has = films_and_shows(v);
+            let quiet = slow(v) && has != [false; 2] && (0..2).all(|kind| !has[kind] || told[kind]);
+            // A profile that somebody chose stays
+            let profile = if quiet && v["appProfileId"] == usual {
+                if ours.is_none() {
+                    let new = json!({"name": SEARCHES, "enableRss": false, "enableAutomaticSearch": true, "enableInteractiveSearch": true, "minimumSeeders": profiles[0]["minimumSeeders"]});
+                    ours = self.call("POST", "/appprofile", Some(new)).ok().map(|p| p["id"].clone()).filter(Value::is_u64);
+                }
+                ours.clone()
+            } else if !quiet && ours.as_ref() == Some(&v["appProfileId"]) { Some(usual.clone()) } else { None };
+            if let Some(id) = profile {
+                let mut v = v.clone();
+                v["appProfileId"] = id;
+                let _ = self.call("PUT", &format!("/indexer/{}?forceSave=true", v["id"]), Some(v));
+            }
+        }
     }
 
     fn test(&self, v: &Value) -> Result<(), String> {
@@ -343,8 +362,8 @@ impl Prowlarr {
 
     /// Test a saved indexer, and save it again when it needs another helper
     fn repair(&self, v: &Value, helpers: &[Helper]) -> Result<(), String> {
-        let good = self.searches_only(self.working(v, helpers)?, helpers)?;
-        if tags(&good) == tags(v) && good["appProfileId"] == v["appProfileId"] { return Ok(()); }
+        let good = self.working(v, helpers)?;
+        if tags(&good) == tags(v) { return Ok(()); }
         self.call("PUT", &format!("/indexer/{}?forceSave=true", v["id"]), Some(good)).map(|_| ())
     }
 
@@ -441,33 +460,62 @@ mod tests {
     }
     const CF: &str = "Unable to access x, blocked by CloudFlare Protection.";
 
+    /// What settle() changes in a Prowlarr with these indexers: "id>profile"
+    fn settled(all: Value, ours: bool) -> Vec<String> {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let p = Prowlarr { base: format!("http://{}", l.local_addr().unwrap()), key: String::new() };
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let log = heard.clone();
+        thread::spawn(move || for s in l.incoming() {
+            let mut s = BufReader::new(s.unwrap());
+            let (mut first, mut long) = (String::new(), 0);
+            s.read_line(&mut first).unwrap();
+            loop {
+                let mut h = String::new();
+                s.read_line(&mut h).unwrap();
+                if let Some(n) = h.to_lowercase().strip_prefix("content-length:") { long = n.trim().parse().unwrap(); }
+                if h.trim().is_empty() { break; }
+            }
+            let mut body = vec![0; long];
+            s.read_exact(&mut body).unwrap();
+            let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let mut profiles = vec![json!({"id": 1, "name": "Standard", "enableRss": true, "minimumSeeders": 3}), json!({"id": 2, "name": "Mine", "enableRss": true})];
+            if ours { profiles.push(json!({"id": 4, "name": SEARCHES, "enableRss": false})); }
+            let out = match first.split(' ').take(2).collect::<Vec<_>>()[..] {
+                ["GET", path] if path.ends_with("/indexerproxy") => json!([{"name": "FlareSolverr", "tags": [9]}, {"name": "Trawl", "tags": [3]}]),
+                ["GET", path] if path.ends_with("/appprofile") => json!(profiles),
+                ["GET", _] => all.clone(),
+                ["POST", _] => { log.lock().unwrap().push(format!("new {} {} {}", v["enableRss"], v["enableAutomaticSearch"], v["minimumSeeders"])); json!({"id": 8}) }
+                _ => { log.lock().unwrap().push(format!("{}>{}", v["id"], v["appProfileId"])); v }
+            }.to_string();
+            write!(s.get_mut(), "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len()).unwrap();
+        });
+        p.settle();
+        let out = heard.lock().unwrap().clone();
+        out
+    }
+
     #[test]
     fn a_browser_is_only_opened_for_searches() {
-        let profiles = |more: &str| format!(r#"[{{"id": 1, "name": "Standard", "enableRss": true}}{more}]"#);
-        let ours = r#", {"id": 4, "name": "Searches only (Babylon)", "enableRss": false}"#;
-        let ask = |others: Value, tags: Value, profiles: String| {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}", l.local_addr().unwrap());
-            thread::spawn(move || for s in l.incoming() {
-                use std::io::{Read, Write};
-                let (mut s, mut b) = (s.unwrap(), [0; 4096]);
-                let n = s.read(&mut b).unwrap();
-                let heard = String::from_utf8_lossy(&b[..n]).to_string();
-                let out = if heard.starts_with("POST") { r#"{"id": 8}"#.into() } else if heard.contains("/appprofile") { profiles.clone() } else { others.to_string() };
-                write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len()).unwrap();
-            });
-            let p = Prowlarr { base, key: String::new() };
-            p.searches_only(json!({"id": 5, "tags": tags, "appProfileId": 1}), &helper()).unwrap()["appProfileId"].clone()
-        };
-        let other = |tags: Value, on: bool, profile: u64| json!([{"id": 5, "enable": true, "tags": [9], "appProfileId": 1}, {"id": 6, "enable": on, "tags": tags, "appProfileId": profile}]);
-        assert_eq!(ask(other(json!([]), true, 1), json!([9]), profiles(ours)), 4);
-        assert_eq!(ask(other(json!([3]), true, 1), json!([9]), profiles("")), 8, "the profile is made when there is none");
-        assert_eq!(ask(other(json!([]), true, 1), json!([3]), profiles(ours)), 1, "Trawl is light");
-        assert_eq!(ask(other(json!([]), true, 1), json!([]), profiles(ours)), 1);
-        // Somebody must tell what is new
-        for others in [other(json!([]), false, 1), other(json!([9]), true, 1), other(json!([]), true, 4), json!([])] {
-            assert_eq!(ask(others, json!([9]), profiles(ours)), 1);
+        let site = |id: u64, on: bool, tags: Value, profile: u64, kinds: &[u64]| json!({"id": id, "enable": on, "tags": tags, "appProfileId": profile,
+            "capabilities": {"categories": [{"id": 1, "subCategories": kinds.iter().map(|k| json!({"id": k})).collect::<Vec<_>>()}]}});
+        let (all, films, shows, anime): (&[u64], &[u64], &[u64], &[u64]) = (&[2000, 5000, 5040], &[2000], &[5000, 5030], &[5000, 5070]);
+        let slow = |profile| site(5, true, json!([7, 9]), profile, all);
+        let none: Vec<String> = vec![];
+        assert_eq!(settled(json!([slow(1), site(6, true, json!([]), 1, all)]), true), ["5>4"]);
+        assert_eq!(settled(json!([slow(1), site(6, true, json!([3]), 1, all)]), false), ["new false true 3", "5>8"], "Trawl is light");
+        assert_eq!(settled(json!([slow(1), site(6, true, json!([]), 1, films), site(7, true, json!([]), 1, shows)]), true), ["5>4"]);
+        assert_eq!(settled(json!([slow(4), site(6, true, json!([]), 1, all)]), true), none);
+        assert_eq!(settled(json!([slow(2), site(6, true, json!([]), 1, all)]), true), none, "a profile that somebody chose");
+        // Somebody must tell what is new, of films and of shows. Those that were quiet speak again
+        for others in [vec![], vec![site(6, false, json!([]), 1, all)], vec![site(6, true, json!([]), 1, films)], vec![site(6, true, json!([]), 1, films), site(7, true, json!([]), 1, anime)], vec![site(6, true, json!([]), 1, shows)]] {
+            assert_eq!(settled(json!([vec![slow(1)], others.clone()].concat()), true), none);
+            assert_eq!(settled(json!([vec![slow(4)], others].concat()), true), ["5>1"]);
         }
+        // Another helper, or none, since
+        assert_eq!(settled(json!([site(5, true, json!([3]), 4, all), slow(1)]), true).len(), 2);
+        assert_eq!(settled(json!([]), true), none);
     }
 
     #[test]

@@ -23,8 +23,8 @@ function pretend(catalog) {
   if (fresh) localStorage.clear(); else localStorage.stepsDone = localStorage.welcomed = '1';
   const both = { items: [], problems: [] };
   const answers = window.answers = {
-    project_info: nowhere ? undefined : '/home/you/babylon', catalog, containers: catalog.services.map(s => ({ service: s.id, name: 'tv-' + s.id, image: s.id + ':1', state: 'running', status: 'Up 2 hours', health: 'healthy' })),
-    stats: catalog.services.map(s => ({ name: 'tv-' + s.id, cpu: 1.5, memory: 2e8 })), health: Object.fromEntries(catalog.services.map(s => [s.id, true])),
+    project_info: nowhere ? undefined : '/home/you/babylon', catalog, containers: [catalog.services.map(s => ({ service: s.id, name: 'tv-' + s.id, image: s.id + ':1', state: 'running', status: 'Up 2 hours', health: 'healthy' })),
+      catalog.services.map(s => ({ name: 'tv-' + s.id, cpu: 1.5, memory: 2e8 }))], health: Object.fromEntries(catalog.services.map(s => [s.id, true])),
     progress: half ? { computer: true, debrid: true, servers: true, indexers: 0, titles: 0, ready: 0, channels: 0 } : fresh ? { computer: true, debrid: false, servers: false, indexers: 0, titles: 0, ready: 0, channels: 0 } : { computer: true, debrid: true, servers: true, indexers: 1, titles: 3, ready: 3, channels: 1 },
     timers: catalog.timers.map(t => ({ ...t, active: true, enabled: true, next: null, last: null })),
     setup_checks: { checks: [{ name: 'Docker', ok: true, help: '' }], values: { TZ: 'Europe/Lisbon' }, render_devices: ['/dev/dri/renderD128'], nvidia: null },

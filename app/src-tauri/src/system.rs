@@ -84,9 +84,12 @@ fn used(folder: &Path) -> Option<(f64, f64)> {
 }
 
 /// Each container over one second. Reads Linux's own numbers; "docker stats" does the same with much more work.
-pub fn stats(root: &Path) -> Result<Vec<Stat>, String> {
-    let running: Vec<Container> = containers(root)?.into_iter().filter(|c| c.state == "running").collect();
-    let folder = |c: &Container| [format!("system.slice/docker-{}.scope", c.id), format!("docker/{}", c.id)].iter().map(|f| Path::new("/sys/fs/cgroup").join(f)).find(|f| f.is_dir());
+pub fn stats(root: &Path, all: &[Container]) -> Result<Vec<Stat>, String> {
+    let running: Vec<&Container> = all.iter().filter(|c| c.state == "running").collect();
+    if running.is_empty() {
+        return Ok(vec![]);
+    }
+    let folder = |c: &&Container| [format!("system.slice/docker-{}.scope", c.id), format!("docker/{}", c.id)].iter().map(|f| Path::new("/sys/fs/cgroup").join(f)).find(|f| f.is_dir());
     let Some(folders) = running.iter().map(folder).collect::<Option<Vec<_>>>() else { return docker_stats(root, &running) };
     let (start, before): (_, Vec<_>) = (Instant::now(), folders.iter().map(|f| used(f)).collect());
     if before.contains(&None) { return docker_stats(root, &running); }
@@ -95,15 +98,12 @@ pub fn stats(root: &Path) -> Result<Vec<Stat>, String> {
     let micros = start.elapsed().as_micros() as f64;
     Ok(running.into_iter().zip(before).zip(after).filter_map(|((c, a), b)| {
         let ((a, _), (b, memory)) = (a?, b?);  // one that stopped just now is left out
-        Some(Stat { name: c.name, cpu: ((b - a) / micros * 100.0).max(0.0), memory })
+        Some(Stat { name: c.name.clone(), cpu: ((b - a) / micros * 100.0).max(0.0), memory })
     }).collect())
 }
 
 /// For a Docker that keeps its containers elsewhere, such as one without root
-fn docker_stats(root: &Path, running: &[Container]) -> Result<Vec<Stat>, String> {
-    if running.is_empty() {
-        return Ok(vec![]);
-    }
+fn docker_stats(root: &Path, running: &[&Container]) -> Result<Vec<Stat>, String> {
     let mut args = vec!["docker", "stats", "--no-stream", "--format", "json"];
     args.extend(running.iter().map(|c| c.name.as_str()));
     let text = run(root, 20, &args)?;
@@ -303,11 +303,12 @@ mod tests {
     #[ignore]
     fn the_same_as_docker() {
         let root = std::path::PathBuf::from(std::env::var("BABYLON_TEST_ROOT").unwrap());
-        let docker = super::docker_stats(&root, &super::containers(&root).unwrap().into_iter().filter(|c| c.state == "running").collect::<Vec<_>>()).unwrap();
-        for s in super::stats(&root).unwrap() {
+        let all = super::containers(&root).unwrap();
+        let docker = super::docker_stats(&root, &all.iter().filter(|c| c.state == "running").collect::<Vec<_>>()).unwrap();
+        for s in super::stats(&root, &all).unwrap() {
             let d = docker.iter().find(|d| d.name == s.name).unwrap();
             println!("  {:18} {:6.1} % {:6.0} MB   docker {:6.1} % {:6.0} MB", s.name, s.cpu, s.memory / 1048576.0, d.cpu, d.memory / 1048576.0);
-            assert!((s.memory - d.memory).abs() < 0.1 * d.memory + 3e7, "{}", s.name);
+            assert!((s.cpu - d.cpu).abs() < 25.0 && (s.memory - d.memory).abs() < 0.1 * d.memory + 3e7, "{}", s.name);
         }
     }
 

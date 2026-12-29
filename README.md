@@ -214,6 +214,7 @@ Indexers are the sites Prowlarr searches. Sonarr and Radarr get every change by 
 - Search the catalogue and press **Add**. Public sites need no account; for the others, fill in what the site gives its members.
 - **Test and save** visits the site first. If the site checks your browser (Cloudflare), Babylon finds out which helper gets through, FlareSolverr or Trawl, and sets it. You never add tags yourself. **Save anyway** skips the test.
 - **Test** does the same for an indexer you already have: if its helper stopped working, it tries the other one. Indexers added on Prowlarr's own page are repaired when you open this page. To choose a helper yourself, see *More settings* in the form.
+- FlareSolverr opens a browser for each visit, which is heavy. A site that needs it is only searched and not asked every 15 minutes for what is new, as long as your other sites tell that for films and for shows. What only such a site has does not come by itself: search for it. In Prowlarr this is the profile *Searches only (Babylon)*; an indexer to which you gave a profile of your own keeps it.
 - A label says when many searches fail or when Prowlarr paused a site after errors.
 
 Use only sites and files you have the right to use.

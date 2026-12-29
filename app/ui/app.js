@@ -115,7 +115,7 @@ async function refresh() {
   await Promise.all([
     attempt('host', async () => drawHost(await invoke('host'))),
     attempt('containers', async () => {
-      const [containers, stats, health] = await Promise.all([invoke('containers'), view === 'dashboard' ? invoke('stats') : [], invoke('health')]);
+      const [[containers, stats], health] = await Promise.all([invoke('containers', { measure: view === 'dashboard' }), invoke('health')]);
       last = { containers, stats, health };
       for (const x of stats) {
         const id = containers.find(c => c.name === x.name)?.service, h = history.get(id) || [];

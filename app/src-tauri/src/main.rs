@@ -74,13 +74,10 @@ fn catalog(app: State<App>) -> Answer<catalog::Catalog> {
 }
 
 #[tauri::command(async)]
-fn containers(app: State<App>) -> Answer<Vec<system::Container>> {
-    system::containers(&app.root()?)
-}
-
-#[tauri::command(async)]
-fn stats(app: State<App>) -> Answer<Vec<system::Stat>> {
-    system::stats(&app.root()?)
+fn containers(app: State<App>, measure: bool) -> Answer<(Vec<system::Container>, Vec<system::Stat>)> {
+    let all = system::containers(&app.root()?)?;
+    let stats = if measure { system::stats(&app.root()?, &all)? } else { vec![] };
+    Ok((all, stats))
 }
 
 /// Which web pages answer: service -> HTTP status, or null when there is no answer
@@ -290,7 +287,9 @@ impl App {
 
 #[tauri::command(async)]
 fn indexers(app: State<App>) -> Answer<Vec<prowlarr::Indexer>> {
-    app.prowlarr()?.indexers()
+    let p = app.prowlarr()?;
+    p.settle();  // for changes on Prowlarr's own page
+    p.indexers()
 }
 
 /// Every site Prowlarr can search
@@ -307,13 +306,19 @@ fn indexer_form(app: State<App>, id: Option<u64>, key: String) -> Answer<prowlar
 
 #[tauri::command(async)]
 fn save_indexer(app: State<App>, id: Option<u64>, key: String, filled: prowlarr::Filled, force: bool) -> Answer<()> {
-    app.prowlarr()?.save(id, &key, &filled, force)
+    let p = app.prowlarr()?;
+    p.save(id, &key, &filled, force)?;
+    p.settle();
+    Ok(())
 }
 
 /// action: test, on, off or delete
 #[tauri::command(async)]
 fn indexer_action(app: State<App>, id: u64, action: String) -> Answer<()> {
-    app.prowlarr()?.action(id, &action)
+    let p = app.prowlarr()?;
+    p.action(id, &action)?;
+    p.settle();
+    Ok(())
 }
 
 /// from and to: times like 2027-01-31T20:00:00.000Z
@@ -667,7 +672,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            project_info, set_project_dir, catalog, containers, stats, health, host, container_action,
+            project_info, set_project_dir, catalog, containers, health, host, container_action,
             open_service, run_task, stop_task, timers, timer_action, setup_checks,
             save_settings, logins, follow_logs, channels, save_channel, library, discover, media_details, qualities, request_media, activity, working, requests, request_action,
             downloads, download_action, titles, search_missing, coming, tv_guide, stop_channel, watch_channel,
