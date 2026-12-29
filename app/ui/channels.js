@@ -53,6 +53,14 @@ $('#newchannel').onsubmit = async e => {
 const field = (label, input) => el('label', {}, label, input);
 const lines = text => text.split('\n').map(x => x.trim()).filter(Boolean);
 const asLines = v => (Array.isArray(v) ? v : v ? [v] : []).join('\n');
+function ruleText(r) {
+  const t = [], say = (key, before) => { if (r[key]?.length) t.push(before + r[key].join(', ')); };
+  if (r.new_releases != null) t.push(`new this year, and last year's until there are ${r.new_releases} new ones`);
+  say('genres', 'one of '); say('all_genres', 'all of '); say('without_genres', 'not '); say('languages', 'made in '); say('without_languages', 'not made in '); say('audio', 'with sound in ');
+  if (r.years) t.push(`${r.years[0]} to ${r.years[1]}`);
+  if (r.votes) t.push(`at least ${r.votes} votes`);
+  return `${r.order}. ` + (t.join('; ') || 'everything that is left');
+}
 async function editChannel(id, old) {
   if (!library) await loadLibrary(); // without it the form still works, but suggests no names
   const s = structuredClone(old), box = $('#editor .fields'), get = {};
@@ -67,10 +75,13 @@ async function editChannel(id, old) {
     const m = s.movies || {}, chosen = new Set(m.genres || []), without = new Set(m.without_genres || []);
     const genres = (title, set) => field(title, el('div', { className: 'chips' }, ...[...new Set([...(library?.genres || []), ...set])].sort().map(g => { const i = el('input', { type: 'checkbox', checked: set.has(g), onchange: () => { i.checked ? set.add(g) : set.delete(g); } }); return el('label', {}, i, g); })));
     const only = el('input', { type: 'checkbox', checked: !!m.only_listed });
-    parts.push(head('Films'), el('label', { className: 'check' }, only, 'Only the films listed under "Always include"'), genres('Genres (none chosen means all)', chosen), genres('Leave out these genres', without),
-      two(number('from', 'From year', m.years?.[0] ?? 1900, 0, 9999), number('to', 'To year', m.years?.[1] ?? 2100, 0, 9999)),
+    const rules = m.rules?.length ? m.rules : null; // made in the file or by an AI assistant; genres and years are in the rules then
+    parts.push(head('Films'), ...(rules ? [el('p', { className: 'muted', textContent: 'This channel shares the films with your other channels: each film goes to the first rule that fits. "Always include" keeps a film here. Change the rules in the file.' }), el('ul', {}, ...rules.map(r => el('li', { textContent: ruleText(r) })))]
+      : [el('label', { className: 'check' }, only, 'Only the films listed under "Always include"'), genres('Genres (none chosen means all)', chosen), genres('Leave out these genres', without)]),
+      number('repeat', 'Hours before a film comes back, 0 for any time', s.repeat_after_hours ?? 0, 0, 336),
+      ...(rules ? [] : [two(number('from', 'From year', m.years?.[0] ?? 1900, 0, 9999), number('to', 'To year', m.years?.[1] ?? 2100, 0, 9999))]),
       two(area('include', 'Always include, one title per line, with (year) if you like', m.include), area('exclude', 'Never include, one title per line', m.exclude)));
-    get.content = () => ({ movies: { ...m, only_listed: only.checked, genres: [...chosen], without_genres: [...without], years: [get.from(), get.to()], include: get.include(), exclude: get.exclude() } });
+    get.content = () => ({ repeat_after_hours: get.repeat(), movies: { ...m, ...(rules ? {} : { only_listed: only.checked, genres: [...chosen], without_genres: [...without], years: [get.from(), get.to()] }), include: get.include(), exclude: get.exclude() } });
   } else {
     const groups = structuredClone(s.groups || []), holder = el('div');
     const names = el('datalist', { id: 'shownames' }, ...(library?.shows || []).map(n => el('option', { value: n })));

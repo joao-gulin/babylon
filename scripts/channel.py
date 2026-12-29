@@ -16,7 +16,7 @@
   channel.py remove NAME           take the channel out of Tunarr; your files stay
 
 Needs only Python and, for the cards, ffmpeg. TUNARR_URL chooses another Tunarr (default http://localhost:8000)."""
-import datetime as dt, json, os, re, shutil, socket, subprocess, sys, tempfile, time, unicodedata, uuid
+import concurrent.futures, datetime as dt, json, os, random, re, shutil, socket, subprocess, sys, tempfile, time, unicodedata, uuid
 import urllib.error, urllib.request, xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -102,8 +102,32 @@ def check(c):
     unknown = [k for k in c['clips'] if k not in FILL + FIXED]
     if unknown:
         bad.append(f'"clips" has unknown kinds: {", ".join(unknown)}. Use {", ".join(FILL + FIXED)}')
+    if not number(c.get('repeat_after_hours', 0)) or not 0 <= c.get('repeat_after_hours', 0) <= 336:
+        bad.append('"repeat_after_hours" must be from 0 to 336')
+    bad += check_rules(c['movies'].get('rules', []) if isinstance(c.get('movies'), dict) else [])
     if any(not number(v) or v < 0 for v in c['mix'].values()):
         bad.append('"mix" needs numbers, 0 or higher')
+    return bad
+
+
+def check_rules(rules):
+    lists = ('genres', 'all_genres', 'without_genres', 'languages', 'without_languages', 'audio')
+    whole = lambda x: isinstance(x, int) and not isinstance(x, bool)
+    if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
+        return ['"rules" must be a list of rules']
+    bad = []
+    for r in rules:
+        unknown = [k for k in r if k not in lists + ('order', 'years', 'votes', 'new_releases')]
+        if unknown:
+            bad.append(f'a rule has unknown words: {", ".join(unknown)}')
+        if not whole(r.get('order')):
+            bad.append('every rule needs "order", a whole number')
+        if any(not isinstance(r[k], list) or not all(isinstance(x, str) for x in r[k]) for k in lists if k in r):
+            bad.append(f'in a rule, {", ".join(lists)} are lists of words')
+        if 'years' in r and not (isinstance(r['years'], list) and len(r['years']) == 2 and all(whole(y) for y in r['years'])):
+            bad.append('"years" in a rule needs two years')
+        if any(not whole(r[k]) or r[k] < 0 for k in ('votes', 'new_releases') if k in r):
+            bad.append('"votes" and "new_releases" in a rule must be whole numbers')
     return bad
 
 
@@ -277,8 +301,127 @@ def pick_shows(c):
     return out
 
 
+# ---- which channel gets a film
+
+# Radarr writes languages as words, files as codes. A language that is not here counts as unknown
+CODES = {'English': 'eng', 'Portuguese': 'por', 'Portuguese (Brazil)': 'por', 'Spanish': 'spa', 'French': 'fre fra', 'German': 'ger deu', 'Italian': 'ita', 'Japanese': 'jpn',
+         'Korean': 'kor', 'Chinese': 'chi zho', 'Russian': 'rus', 'Hungarian': 'hun', 'Thai': 'tha', 'Hindi': 'hin', 'Polish': 'pol', 'Dutch': 'dut nld', 'Swedish': 'swe',
+         'Danish': 'dan', 'Norwegian': 'nor', 'Finnish': 'fin', 'Turkish': 'tur', 'Greek': 'gre ell', 'Czech': 'cze ces', 'Ukrainian': 'ukr', 'Arabic': 'ara', 'Hebrew': 'heb'}
+
+
+def radarr_films(needed):
+    """TMDB id -> (original language, votes). Without Radarr it is empty, unless a rule needs it."""
+    try:
+        key = re.search(r'<ApiKey>(\w+)', open(f'{ROOT}/config/radarr/config.xml').read())[1]
+        request = urllib.request.Request(os.environ.get('RADARR_URL', 'http://localhost:7878').rstrip('/') + '/api/v3/movie', headers={'X-Api-Key': key})
+        films = json.loads(urllib.request.urlopen(request, timeout=60).read())
+    except (OSError, ValueError, TypeError) as e:
+        if not needed:
+            return {}
+        stop(f'The rules need Radarr for languages and votes, and it does not answer: {e}')  # guessing would move films to other channels
+    return {x['tmdbId']: ((x.get('originalLanguage') or {}).get('name'), ((x.get('ratings') or {}).get('tmdb') or {}).get('votes') or 0) for x in films}
+
+
+def read_files(films):
+    """Film id -> {audio, hdr4k}, from Tunarr. Kept for a day, because reading a whole library takes a while."""
+    path, now = os.environ.get('FILMS_CACHE', ROOT + '/cache/film-files.json'), time.time()
+    try:
+        old = json.load(open(path))
+    except (OSError, ValueError):
+        old = {}
+    def read(p):
+        kept = old.get(p['uuid'])
+        if kept and now - kept['at'] < 86400:
+            return kept
+        details = api('GET', f'/programs/{p["uuid"]}/stream_details') or {}
+        video, audio = [], []
+        for part in ('details', 'ffprobeDetails'):
+            streams = (details.get(part) or {}).get('streamDetails') or {}
+            video += streams.get('videoDetails') or []
+            audio += streams.get('audioDetails') or []
+        if not video:
+            return None
+        return {'at': now, 'audio': sorted({a.get('languageCodeISO6392') or 'und' for a in audio} - {'und'}),
+                'hdr4k': any((v.get('width') or 0) > 2000 and v.get('colorTransfer') in ('smpte2084', 'arib-std-b67') for v in video)}
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        found = {p['uuid']: f for p, f in zip(films, pool.map(read, films)) if f}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + '.part', 'w') as f:
+        json.dump(found, f)
+    os.replace(path + '.part', path)
+    return found
+
+
+def film_facts(films, channels):
+    needed = any(k in r for c in channels.values() for r in c['movies']['rules'] for k in ('languages', 'without_languages', 'votes'))
+    known, files, out = radarr_films(needed), read_files(films), {}
+    for p in films:
+        tmdb = next((int(i['id']) for i in p.get('identifiers') or [] if i.get('type') == 'tmdb' and str(i.get('id')).isdigit()), None)
+        language, votes = known.get(tmdb, (None, 0))
+        out[p['uuid']] = {'audio': [], 'hdr4k': False, **files.get(p['uuid'], {}), 'language': language, 'votes': votes, 'read': p['uuid'] in files}
+    return out
+
+
+def fits_rule(rule, p, fact, new_from):
+    own, year = {g['name'].casefold() for g in p.get('genres') or []}, p.get('year') or 0
+    low = lambda key: {x.casefold() for x in rule.get(key, [])}
+    language = (fact['language'] or '').casefold()
+    first, last = rule.get('years', [0, 9999])
+    return ((not low('genres') or bool(low('genres') & own)) and low('all_genres') <= own and not low('without_genres') & own and first <= year <= last
+            and (not low('languages') or language in low('languages')) and (not low('without_languages') or bool(language) and language not in low('without_languages'))
+            and (not low('audio') or bool(low('audio') & set(fact['audio']))) and fact['votes'] >= rule.get('votes', 0)
+            and ('new_releases' not in rule or year >= new_from(rule['new_releases'])))
+
+
+def place(films, channels, facts, year):
+    """({film id: channel}, [(film, why it is on none)]). Every film gets one channel: the one that lists it, or else the first rule that fits."""
+    names_of = lambda p: {p['title'].casefold(), f'{p["title"]} ({p.get("year")})'.casefold()}
+    listed = lambda c, key: {str(x).casefold() for x in c['movies'].get(key, [])}
+    order = sorted(channels, key=lambda n: (channels[n]['number'], n))
+    include, exclude = {n: listed(channels[n], 'include') for n in order}, {n: listed(channels[n], 'exclude') for n in order}
+    rules = sorted(((r['order'], i, n, r) for i, n in enumerate(order) for r in channels[n]['movies']['rules']), key=lambda x: x[:2])
+    spoken = {c['audio'][0] for c in channels.values() if c.get('audio')}
+    usable, out, left = [], {}, []
+    for p in films:
+        fact = facts[p['uuid']]
+        original = set(CODES.get(fact['language'], '').split())
+        if fact['audio'] and original and spoken and not set(fact['audio']) & (original | spoken):
+            left.append((p, 'only has a foreign dub'))
+        elif fact['hdr4k'] and all(c['movies'].get('without_4k_hdr') for c in channels.values()):
+            left.append((p, '4K HDR'))
+        else:
+            usable.append(p)
+    # Last year's films stay new until there are enough of this year
+    fresh = sum((p.get('year') or 0) >= year for p in usable)
+    new_from = lambda enough: year if fresh >= enough else year - 1
+    for p in usable:
+        fact, mine = facts[p['uuid']], names_of(p)
+        may = lambda n: not mine & exclude[n] and not (fact['hdr4k'] and channels[n]['movies'].get('without_4k_hdr'))
+        n = next((n for n in order if mine & include[n] and may(n)), None) or next((n for _, _, n, r in rules if may(n) and fits_rule(r, p, fact, new_from)), None)
+        if n:
+            out[p['uuid']] = n
+        else:
+            left.append((p, 'fits no rule'))
+    return out, left
+
+
+def placed_movies(c):
+    channels = {n: x for n, x in ((n, load(n)) for n in names()) if x['kind'] == 'movies' and x.get('movies', {}).get('rules')}
+    films = [p for p in playable(search(jellyfin()['id'])) if p['type'] == 'movie']
+    facts = film_facts(films, channels)
+    where, left = place(films, channels, facts, dt.date.today().year)
+    unread = sum(not f['read'] for f in facts.values())
+    if unread:
+        print(f'  Tunarr could not read the files of {unread} films, so their audio and 4K HDR are not checked')
+    if left:
+        print('  On no channel: ' + ', '.join(f'{p["title"]} ({why})' for p, why in left))
+    return sorted((p for p in films if where.get(p['uuid']) == c['slug']), key=lambda p: p['title'])
+
+
 def pick_movies(c):
     rule = c.get('movies', {})
+    if rule.get('rules'):
+        return placed_movies(c)
     low = lambda key: {str(x).casefold() for x in rule.get(key, [])}
     genres, without, include, exclude = low('genres'), low('without_genres'), low('include'), low('exclude')
     first, last = (rule.get('years') or [0, 9999])
@@ -344,6 +487,91 @@ def schedule(c, lists):
     if not slots:
         stop('None of the shows has episodes in Tunarr. Scan the library there, or look at the names.')
     return ids, slots
+
+
+# ---- time before a film repeats
+
+def airings(lineup, start):
+    """[(time, film id)]: when every programme starts."""
+    out = []
+    for x in lineup:
+        if x['type'] in ('content', 'custom') and not x.get('startOffsetMs'):
+            out.append((start, x['id']))
+        start += x['duration']
+    return out
+
+
+def last_shown(lineup, start, now):
+    """Film id -> when it was last on. Tunarr plays the schedule again when it ends."""
+    total = sum(x['duration'] for x in lineup)
+    if not total or now < start:
+        return {}
+    turn = int((now - start) // total)
+    return {film: at for t in (turn - 1, turn) if t >= 0 for at, film in airings(lineup, start + t * total) if at <= now}
+
+
+def closest(times, before):
+    """The shortest time between two showings of the same film."""
+    last, best = dict(before), None
+    for at, film in times:
+        if film in last:
+            best = at - last[film] if best is None else min(best, at - last[film])
+        last[film] = at
+    return best
+
+
+def spread_out(lineup, gap, grid, start=0, before={}, tries=40):
+    """Put the films in another order, so one comes back after `gap` at the earliest. Only whole pieces that fill the grid move,
+    so start times stay round and breaks stay with their film. before: when films were last shown on the old schedule."""
+    first = next((i for i, x in enumerate(lineup) if x['type'] in ('content', 'custom')), len(lineup))
+    pieces, piece = [], []
+    for i, x in enumerate(lineup[first:], first):
+        if piece and x['type'] in ('content', 'custom') and not x.get('startOffsetMs') and sum(y['duration'] for y in piece) % grid == 0:
+            pieces.append(piece)
+            piece = []
+        piece.append(x)
+    head, tail, best = lineup[:first], piece, None  # the last piece stays: it may be cut off
+    start += sum(x['duration'] for x in head)
+    films = [[(at, film) for at, film in airings(p, 0)] for p in pieces]
+    length = [sum(x['duration'] for x in p) for p in pieces]
+    for _ in range(tries):
+        same, left = {}, {}  # equal pieces, and how often every film is still to come
+        for i, f in enumerate(films):
+            same.setdefault(tuple(x for _, x in f), []).append(i)
+            for _, x in f:
+                left[x] = left.get(x, 0) + 1
+        last, now, order = dict(before), start, []
+        while same:
+            room = lambda key: min(now + at - last.get(film, float('-inf')) for at, film in films[same[key][0]])
+            ready = [k for k in same if room(k) >= gap]
+            # Films with most showings left go first, and pieces with two films before others, or they pile up at the end
+            key = max(ready, key=lambda k: (max(left[x] for x in k), len(k), random.random())) if ready else max(same, key=room)
+            i = same[key].pop()
+            if not same[key]:
+                del same[key]
+            order.append(i)
+            last.update({film: now + at for at, film in films[i]})
+            for _, x in films[i]:
+                left[x] -= 1
+            now += length[i]
+        out = head + [x for i in order for x in pieces[i]] + tail
+        shortest = closest(airings(out, start - sum(x['duration'] for x in head)), before)
+        if best is None or shortest is None or shortest > best[1]:
+            best = out, shortest if shortest is not None else float('inf')
+        if best[1] >= gap:
+            break
+    return best
+
+
+def hold_repeats(c, channel, before):
+    ch = api('GET', '/channels/' + channel)
+    old = api('GET', f'/channels/{channel}/programming')['lineup']
+    new, shortest = spread_out(old, c['repeat_after_hours'] * 60 * MINUTE, int(c['start_every_minutes'] * MINUTE), ch['startTime'], before)
+    if sorted(map(str, new)) != sorted(map(str, old)):
+        stop('The films could not be put in another order; the new schedule has them as Tunarr mixed them.')  # should never happen
+    api('POST', f'/channels/{channel}/programming', {'type': 'manual', 'append': False, 'lineup': new})
+    hours = shortest / 60 / MINUTE
+    print(f'  A film comes back after {hours:.0f} hours at the earliest' + ('' if hours >= c['repeat_after_hours'] else f'; {c["repeat_after_hours"]} needs more films') if hours < 1e6 else '  No film repeats')
 
 
 # ---- breaks with a fixed order
@@ -453,6 +681,9 @@ def build(c):
     clips = find_clips(c)
     lists = fill_lists(c, clips)
     ids, slots = schedule(c, lists)
+    hold, before = c['kind'] == 'movies' and c.get('repeat_after_hours'), {}
+    if old and hold:  # what was just on should not come back at once
+        before = last_shown(api('GET', f'/channels/{old["id"]}/programming')['lineup'], old['startTime'], time.time() * 1000)
     every = int(c['start_every_minutes'] * MINUTE)
     now = int(time.time() * 1000)
     ch = old or {'id': str(uuid.uuid4()), 'number': c['number'], 'name': c['name'], 'groupTitle': 'Babylon', 'duration': 0, 'startTime': now - now % every,
@@ -460,6 +691,8 @@ def build(c):
                  'transcodeConfigId': standard['id'], 'icon': {'path': '', 'width': 0, 'duration': 0, 'position': 'bottom-right'}, 'offline': {'mode': 'pic'}}
     apply_look(c, ch, profile)
     ch['fillerCollections'] = fill_mix(c, lists)
+    if hold:
+        ch['startTime'] = now - now % every  # Tunarr would keep the old start, and be somewhere in the middle of the new schedule
     if old:
         api('PUT', '/channels/' + ch['id'], ch)
     else:
@@ -467,6 +700,8 @@ def build(c):
     api('POST', f'/channels/{ch["id"]}/programming', {'type': 'random', 'programs': ids, 'schedule': {
         'type': 'random', 'flexPreference': 'end' if c['kind'] == 'movies' else 'distribute', 'maxDays': 30, 'padMs': every, 'padStyle': 'slot', 'slots': slots,
         'timeZoneOffset': 0, 'randomDistribution': 'weighted' if len(slots) > 1 else 'uniform'}})
+    if hold:
+        hold_repeats(c, ch['id'], before)
     arrange_breaks(ch['id'], clips, lists)
     api('POST', '/xmltv/refresh')
     print(f'Channel {c["number"]} {c["name"]} is ready: {TUNARR}/web/channels/{ch["id"]}/watch')

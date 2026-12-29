@@ -33,6 +33,84 @@ class Settings(unittest.TestCase):
                 ch.load(name)
 
 
+class OneChannelPerFilm(unittest.TestCase):
+    def film(self, title, year, genres, **fact):
+        p = {'uuid': title, 'title': title, 'year': year, 'genres': [{'name': g} for g in genres]}
+        self.facts[title] = {'audio': ['eng'], 'hdr4k': False, 'language': 'English', 'votes': 0, **fact}
+        return p
+
+    def setUp(self):
+        self.facts = {}
+        movies = {'new': {'rules': [{'order': 1, 'new_releases': 2}]}, 'world': {'rules': [{'order': 2, 'without_languages': ['English']}, {'order': 4, 'years': [0, 1990]}]},
+                  'fun': {'rules': [{'order': 3, 'genres': ['Comedy'], 'without_genres': ['Horror']}]}, 'rest': {'rules': [{'order': 5}], 'include': ['Pinned (2026)'], 'exclude': ['Never']}}
+        self.channels = {n: config(kind='movies', number=i, slug=n, movies={'without_4k_hdr': True, **m}) for i, (n, m) in enumerate(movies.items(), 1)}
+
+    def place(self, *films, year=2026):
+        return ch.place(films, self.channels, self.facts, year)
+
+    def test_first_rule_wins_and_pins_win_over_rules(self):
+        where, left = self.place(self.film('A', 2026, ['Comedy']), self.film('Pinned', 2026, ['Comedy']), self.film('B', 1980, ['Comedy']), self.film('C', 1980, ['Drama']),
+                                 self.film('D', 2000, ['Comedy', 'Horror']), self.film('E', 2000, ['Comedy'], language='Korean', audio=['kor']), self.film('Never', 2000, ['Drama']))
+        self.assertEqual(where, {'A': 'new', 'Pinned': 'rest', 'B': 'fun', 'C': 'world', 'D': 'rest', 'E': 'world'})
+        self.assertEqual([(p['title'], why) for p, why in left], [('Never', 'fits no rule')])
+
+    def test_new_year(self):
+        old, one, two = self.film('Old', 2026, ['Comedy']), self.film('One', 2027, []), self.film('Two', 2027, [])
+        self.assertEqual(self.place(old, one, year=2027)[0], {'Old': 'new', 'One': 'new'})
+        self.assertEqual(self.place(old, one, two, year=2027)[0], {'Old': 'fun', 'One': 'new', 'Two': 'new'})
+
+    def test_files_that_do_not_play_well(self):
+        where, left = self.place(self.film('Heavy', 2000, [], hdr4k=True), self.film('Dub', 2000, [], audio=['rus']), self.film('Unknown', 2000, [], audio=[], language=None))
+        self.assertEqual(where, {'Unknown': 'rest', 'Dub': 'rest'})  # no channel says which language it speaks, so a dub cannot be judged
+        self.channels['fun']['audio'] = ['eng']
+        self.assertEqual(self.place(self.film('Dub', 2000, [], audio=['rus']))[0], {})
+
+    def test_votes_and_audio(self):
+        self.channels['fun']['movies']['rules'] = [{'order': 0, 'audio': ['por'], 'votes': 100}]
+        self.assertEqual(self.place(self.film('A', 2000, [], audio=['por'], votes=100), self.film('B', 2000, [], audio=['por'], votes=99), self.film('C', 2000, [], votes=100))[0], {'A': 'fun', 'B': 'rest', 'C': 'rest'})
+
+    def test_rules_are_checked(self):
+        for wrong in ({}, [{}], [{'order': 1, 'genre': ['Comedy']}], [{'order': 1, 'genres': 'Comedy'}], [{'order': 1, 'years': [1990]}], [{'order': 1, 'votes': '5'}]):
+            self.assertTrue(ch.check(config(kind='movies', movies={'rules': wrong})), wrong)
+        for c in self.channels.values():
+            self.assertEqual(ch.check(c), [])
+
+
+class Repeats(unittest.TestCase):
+    def lineup(self, films, showings):
+        """Every film in two parts with a break, on a grid of 10. Film 0 ends 3 late and the next one makes up for it."""
+        out = [{'type': 'flex', 'duration': 5}]
+        for n in range(films * showings):
+            late = 3 if n % films == 0 else -3 if n % films == 1 else 0
+            out += [{'type': 'custom', 'id': n % films, 'duration': 4}, {'type': 'flex', 'duration': 2}, {'type': 'custom', 'id': n % films, 'duration': 5, 'startOffsetMs': 4}, {'type': 'flex', 'duration': 9 + late}]
+        return out
+
+    def test_gap_is_held(self):
+        old = self.lineup(12, 9)
+        ch.random.Random(1).shuffle(old[1:])
+        before = {3: -20, 4: -40}
+        new, shortest = ch.spread_out(old, 140, 10, 0, before)
+        self.assertGreaterEqual(shortest, 140)
+        self.assertGreaterEqual(ch.closest(ch.airings(new, 0), before), 140)
+        self.assertEqual(sorted(map(str, new)), sorted(map(str, old)))
+        for i, x in enumerate(new):  # both halves of a film stay together
+            if x.get('startOffsetMs'):
+                self.assertEqual(new[i - 2]['id'], x['id'])
+        self.assertTrue(all((at - 5) % 10 in (0, 3) for at, _ in ch.airings(new, 0)))
+
+    def test_too_few_films(self):
+        self.assertLess(ch.spread_out(self.lineup(3, 5), 1000, 10)[1], 1000)
+
+    def test_no_repeat_at_all(self):
+        self.assertEqual(ch.spread_out(self.lineup(3, 1), 50, 10)[1], float('inf'))
+
+    def test_last_shown_when_the_schedule_runs_again(self):
+        lineup = [{'type': 'content', 'id': 'a', 'duration': 10}, {'type': 'content', 'id': 'b', 'duration': 10}]
+        self.assertEqual(ch.last_shown(lineup, 100, 105), {'a': 100})
+        self.assertEqual(ch.last_shown(lineup, 100, 145), {'a': 140, 'b': 130})
+        self.assertEqual(ch.last_shown(lineup, 100, 50), {})
+
+
 class Adopting(unittest.TestCase):
     """Settings for a channel that somebody made in Tunarr."""
     def channel(self, **kw):

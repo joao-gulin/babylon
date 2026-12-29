@@ -65,6 +65,34 @@ The **Channels** page also lists the channels in Tunarr that have no settings fi
 
 A film needs one of `genres` (an empty list means all), none of `without_genres`, and a year in the range. `include` goes past those rules, and `exclude` past everything. Two films with the same title? Write the year: `"A Film (1999)"`. With `"only_listed": true` the channel has the films in `include` and no others.
 
+### A film comes back too soon
+`"repeat_after_hours": 72` puts the films in such an order that one comes back after 72 hours at the earliest. It also counts what was on before you pressed Build. With too few films Babylon gets as close as it can, and the output says how close. 0, or leaving it out, keeps Tunarr's own mix.
+
+### Every film on one channel
+Channels with `rules` share the films between them, so no film is on two of them. A film goes to the channel that has it in `include`; otherwise to the first rule that fits, lowest `order` first. Example for three channels:
+
+    "movies": { "rules": [{ "order": 1, "new_releases": 20 }], "without_4k_hdr": true }
+    "movies": { "rules": [{ "order": 2, "without_languages": ["English"] }, { "order": 4, "years": [0, 1990] }] }
+    "movies": { "rules": [{ "order": 3, "genres": ["Comedy"], "without_genres": ["Horror"] }, { "order": 5 }] }
+
+A rule fits when everything in it is true. A rule with only an `order` takes what is left. A channel can have more than one.
+
+| In a rule | Meaning |
+|---|---|
+| `genres`, `all_genres`, `without_genres` | One of these, all of these, none of these |
+| `years` | From and to |
+| `new_releases` | Films of this year. Last year's stay until there are this many new ones, so the channel is not empty in January |
+| `languages`, `without_languages` | The original language, in English words: `"Korean"`. From Radarr |
+| `audio` | The file has sound in this language: `"por"` |
+| `votes` | At least this many votes on TMDB, a sign of how popular a film is. From Radarr |
+
+- `exclude` keeps a film off this channel; the next rule that fits gets it. `only_listed`, and `genres` and `years` outside the rules, do nothing here.
+- `"without_4k_hdr": true` keeps out films that are heavy to convert.
+- Films with only a foreign dub (neither the original language nor the first `audio` language of a channel) are left out.
+- The output of Preview lists the films that are on no channel, and why.
+- After changing the rules, build all channels that share. New films join at the next Build; an automation can do that every week.
+- Preview takes up to half a minute the first time each day, because Tunarr reads the files.
+
 ## Breaks
 
     "breaks": { "per_program": 2, "minutes": 2.5, "only_over_minutes": 15 },

@@ -77,7 +77,9 @@ fn tools() -> Vec<Value> {
             "id": { "type": "string", "description": "Give all settings of this one. Without it: a short list" } }), &[]),
         tool("channel_options", "What a channel can use: shows and film genres in the library, and encoding profiles.", "look", json!({}), &[]),
         tool("save_channel", "Make or change the settings file of a channel. Nothing goes on air until run_task channel-build (new schedule) or channel-look (schedule stays). \
-            Shows: {kind:'shows', groups:[{name, share, shows:[titles]}], order:'shuffle'|'next'}. Films: {kind:'movies', movies:{genres, without_genres, years:[from,to], include, exclude, only_listed}}. \
+            Shows: {kind:'shows', groups:[{name, share, shows:[titles]}], order:'shuffle'|'next'}. Films: {kind:'movies', movies:{genres, without_genres, years:[from,to], include, exclude, only_listed}, repeat_after_hours}. \
+            To share films so that each is on one channel, give every channel movies:{rules:[…], include, exclude, without_4k_hdr}: a film goes to the channel that includes it, or else to the first rule that fits, lowest order first. \
+            A rule: {order, genres, all_genres, without_genres, years, languages and without_languages (of the original: 'English'), audio (in the file: 'por'), votes (at least, on TMDB), new_releases (this year; last year's too until there are this many)}. \
             Both: name, number, start_every_minutes, breaks:{per_program, minutes, only_over_minutes}, mix:{ads,promos,bumps}, encoding, audio and subtitles (three-letter languages). Answers with a preview.", "change", json!({
             "id": { "type": "string", "description": "File name: small letters, digits and dashes. A new one makes a new channel" },
             "settings": { "type": "object", "description": "Only the settings to change. Each replaces the whole old value; null removes it" } }), &["id", "settings"]),
