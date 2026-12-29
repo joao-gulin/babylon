@@ -111,6 +111,8 @@ fn shown(f: &Value) -> bool {
 }
 /// Prowlarr's catalogue has this note on sites that check browsers
 const ASKS: &str = "info_flaresolverr";
+/// The profile in Prowlarr of an indexer that is not asked for what is new
+const SEARCHES: &str = "Searches only (Babylon)";
 fn asks_for_helper(v: &Value) -> bool {
     list(&v["fields"]).any(|f| f["name"] == ASKS)
 }
@@ -290,8 +292,26 @@ impl Prowlarr {
             let id = new["id"].as_u64().ok_or("Prowlarr did not say where it saved this")?;
             return self.repair(&new, &helpers).inspect_err(|_| { let _ = self.action(id, "delete"); });
         }
-        let v = self.working(&v, &helpers)?;
+        let v = self.searches_only(self.working(&v, &helpers)?, &helpers)?;
         self.call(method, &format!("{path}?forceSave=true"), Some(v)).map(|_| ())
+    }
+
+    /// FlareSolverr opens a browser each time Sonarr and Radarr look for new releases, day and night. Such an indexer
+    /// is only for searches, as long as another one tells what is new.
+    fn searches_only(&self, mut v: Value, helpers: &[Helper]) -> Result<Value, String> {
+        if !current(&v, helpers).is_some_and(|h| h.name.eq_ignore_ascii_case("flaresolverr")) { return Ok(v); }
+        let profiles = self.call("GET", "/appprofile", None)?;
+        let quiet = |id: &Value| list(&profiles).any(|p| p["id"] == *id && p["enableRss"] == false);
+        let others = self.call("GET", "/indexer", None)?;
+        let told = list(&others).any(|o| o["id"] != v["id"] && o["enable"] == true && !quiet(&o["appProfileId"])
+            && !current(o, helpers).is_some_and(|h| h.name.eq_ignore_ascii_case("flaresolverr")));
+        if quiet(&v["appProfileId"]) || !told { return Ok(v); }
+        let profile = match list(&profiles).find(|p| p["name"] == SEARCHES) {
+            Some(p) => p.clone(),
+            None => self.call("POST", "/appprofile", Some(json!({"name": SEARCHES, "enableRss": false, "enableAutomaticSearch": true, "enableInteractiveSearch": true, "minimumSeeders": 1})))?,
+        };
+        v["appProfileId"] = profile["id"].clone();
+        Ok(v)
     }
 
     fn test(&self, v: &Value) -> Result<(), String> {
@@ -323,8 +343,8 @@ impl Prowlarr {
 
     /// Test a saved indexer, and save it again when it needs another helper
     fn repair(&self, v: &Value, helpers: &[Helper]) -> Result<(), String> {
-        let good = self.working(v, helpers)?;
-        if tags(&good) == tags(v) { return Ok(()); }
+        let good = self.searches_only(self.working(v, helpers)?, helpers)?;
+        if tags(&good) == tags(v) && good["appProfileId"] == v["appProfileId"] { return Ok(()); }
         self.call("PUT", &format!("/indexer/{}?forceSave=true", v["id"]), Some(good)).map(|_| ())
     }
 
@@ -420,6 +440,35 @@ mod tests {
         (Prowlarr { base, key: "k".into() }, heard)
     }
     const CF: &str = "Unable to access x, blocked by CloudFlare Protection.";
+
+    #[test]
+    fn a_browser_is_only_opened_for_searches() {
+        let profiles = |more: &str| format!(r#"[{{"id": 1, "name": "Standard", "enableRss": true}}{more}]"#);
+        let ours = r#", {"id": 4, "name": "Searches only (Babylon)", "enableRss": false}"#;
+        let ask = |others: Value, tags: Value, profiles: String| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", l.local_addr().unwrap());
+            thread::spawn(move || for s in l.incoming() {
+                use std::io::{Read, Write};
+                let (mut s, mut b) = (s.unwrap(), [0; 4096]);
+                let n = s.read(&mut b).unwrap();
+                let heard = String::from_utf8_lossy(&b[..n]).to_string();
+                let out = if heard.starts_with("POST") { r#"{"id": 8}"#.into() } else if heard.contains("/appprofile") { profiles.clone() } else { others.to_string() };
+                write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len()).unwrap();
+            });
+            let p = Prowlarr { base, key: String::new() };
+            p.searches_only(json!({"id": 5, "tags": tags, "appProfileId": 1}), &helper()).unwrap()["appProfileId"].clone()
+        };
+        let other = |tags: Value, on: bool, profile: u64| json!([{"id": 5, "enable": true, "tags": [9], "appProfileId": 1}, {"id": 6, "enable": on, "tags": tags, "appProfileId": profile}]);
+        assert_eq!(ask(other(json!([]), true, 1), json!([9]), profiles(ours)), 4);
+        assert_eq!(ask(other(json!([3]), true, 1), json!([9]), profiles("")), 8, "the profile is made when there is none");
+        assert_eq!(ask(other(json!([]), true, 1), json!([3]), profiles(ours)), 1, "Trawl is light");
+        assert_eq!(ask(other(json!([]), true, 1), json!([]), profiles(ours)), 1);
+        // Somebody must tell what is new
+        for others in [other(json!([]), false, 1), other(json!([9]), true, 1), other(json!([]), true, 4), json!([])] {
+            assert_eq!(ask(others, json!([9]), profiles(ours)), 1);
+        }
+    }
 
     #[test]
     fn the_helper_that_works_is_found() {
