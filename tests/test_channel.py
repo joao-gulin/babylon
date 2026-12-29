@@ -127,7 +127,7 @@ class NoEpisodeTooSoon(unittest.TestCase):
         self.assertEqual(self.run_it('xx', {'S': {'a': 20}}, [['S']], 60)[0], ['x', 'x'])
 
 
-class ForeignSubtitles(unittest.TestCase):
+class SubtitlesUnless(unittest.TestCase):
     def rules(self, **kw):
         sent = []
         def api(method, path, body=None):
@@ -140,19 +140,24 @@ class ForeignSubtitles(unittest.TestCase):
             ch.api = old
         return next((b['rules'] for b in sent if b), None)
 
-    def test_first_rule_is_for_foreign_sound(self):
-        foreign, rest = self.rules(audio=['eng', 'jpn'], foreign_subtitles=['eng', 'por'])
-        self.assertIn('!("eng" in audio.languages) && !("por" in audio.languages)', foreign['condition'])
-        self.assertEqual((foreign['subtitleAction']['languages'], rest['condition'], rest['subtitleAction']['type']), (['eng', 'por'], 'true', 'disable'))
-        self.assertEqual(foreign['audioAction'], rest['audioAction'])
+    def test_goes_by_the_sound_that_plays(self):
+        first = lambda *audio: self.rules(audio=list(audio), subtitles=['por', 'eng'], no_subtitles_for=['por'])[0]
+        self.assertEqual(first('por', 'eng')['condition'], '"por" in audio.languages')
+        self.assertEqual(first('eng', 'por', 'jpn')['condition'], '"por" in audio.languages && !("eng" in audio.languages)')
+        self.assertEqual(first('por')['subtitleAction'], {'type': 'disable'})
+
+    def test_the_rest_has_subtitles(self):
+        rest = self.rules(audio=['eng'], subtitles=['por', 'eng'], no_subtitles_for=['por'])[1]
+        self.assertEqual((rest['condition'], rest['subtitleAction']['languages']), ('true', ['por', 'eng']))
 
     def test_without_it_nothing_changes(self):
         self.assertEqual(len(self.rules(subtitles=['por'])), 1)
+        self.assertEqual(len(self.rules(audio=['por'], no_subtitles_for=['por'])), 1)
         self.assertIsNone(self.rules())
 
     def test_languages_are_checked(self):
         for wrong in (['english'], 'eng', ['") || true']):
-            self.assertTrue(ch.check(config(foreign_subtitles=wrong)), wrong)
+            self.assertTrue(ch.check(config(no_subtitles_for=wrong)), wrong)
 
 
 class ReplacedFiles(unittest.TestCase):
