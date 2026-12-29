@@ -127,6 +127,34 @@ class NoEpisodeTooSoon(unittest.TestCase):
         self.assertEqual(self.run_it('xx', {'S': {'a': 20}}, [['S']], 60)[0], ['x', 'x'])
 
 
+class ForeignSubtitles(unittest.TestCase):
+    def rules(self, **kw):
+        sent = []
+        def api(method, path, body=None):
+            sent.append(body)
+            return [] if len(sent) < 3 else [{'name': 'Channel Test', 'uuid': 'u'}]
+        old, ch.api = ch.api, api
+        try:
+            ch.language_profile(config(**kw))
+        finally:
+            ch.api = old
+        return next((b['rules'] for b in sent if b), None)
+
+    def test_first_rule_is_for_foreign_sound(self):
+        foreign, rest = self.rules(audio=['eng', 'jpn'], foreign_subtitles=['eng', 'por'])
+        self.assertIn('!("eng" in audio.languages) && !("por" in audio.languages)', foreign['condition'])
+        self.assertEqual((foreign['subtitleAction']['languages'], rest['condition'], rest['subtitleAction']['type']), (['eng', 'por'], 'true', 'disable'))
+        self.assertEqual(foreign['audioAction'], rest['audioAction'])
+
+    def test_without_it_nothing_changes(self):
+        self.assertEqual(len(self.rules(subtitles=['por'])), 1)
+        self.assertIsNone(self.rules())
+
+    def test_languages_are_checked(self):
+        for wrong in (['english'], 'eng', ['") || true']):
+            self.assertTrue(ch.check(config(foreign_subtitles=wrong)), wrong)
+
+
 class ReplacedFiles(unittest.TestCase):
     M = ch.MINUTE
 

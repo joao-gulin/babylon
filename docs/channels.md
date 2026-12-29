@@ -206,7 +206,11 @@ Under **Automation > Run something once > Commercials**, the app can download Am
 | `encoding` | The name of an encoding profile in Tunarr |
 | `audio` | Languages, first choice first: `["jpn", "eng"]` (three letters) |
 | `subtitles` | The same for subtitles. Without it there are none |
+| `foreign_subtitles` | The languages you understand, like `["eng", "por"]`. A programme without sound in any of them always shows subtitles in one of them, the first that is there; `subtitles` stays for the rest |
 | `picture_subtitles` | `true` also allows subtitles that are pictures. Some 10-bit films then fail in Tunarr |
+
+## Languages of downloads
+`scripts/languages.py set English Portuguese` lets Sonarr and Radarr take only releases in these languages: one with both comes first, then the first language. Others beside them count against a release. With `--original Japanese Korean`, films and shows made in those languages may also stay as they are when nothing better is found; `foreign_subtitles` above then gives them subtitles on a channel. `show` prints the rule, `off` removes it, and the settings from before are in `backups/languages/`. Names of releases can be wrong, so look at a file that surprises you.
 
 ## Tips
 - Watch the first evening with **Logs** open on Tunarr.

@@ -121,6 +121,9 @@ def check(c):
         bad.append(f'"clips" has unknown kinds: {", ".join(unknown)}. Use {", ".join(FILL + FIXED)}')
     if not number(c.get('repeat_after_hours', 0)) or not 0 <= c.get('repeat_after_hours', 0) <= 336:
         bad.append('"repeat_after_hours" must be from 0 to 336')
+    for key in ('audio', 'subtitles', 'foreign_subtitles'):
+        if not isinstance(c.get(key, []), list) or not all(isinstance(l, str) and re.fullmatch('[a-z]{3}', l) for l in c.get(key, [])):
+            bad.append(f'"{key}" needs languages of three letters, like ["eng", "por"]')
     bad += check_rules(c['movies'].get('rules', []) if isinstance(c.get('movies'), dict) else [])
     if not isinstance(c.get('holidays', False), bool):
         bad.append('"holidays" must be true or false')
@@ -744,13 +747,17 @@ def find_channel(c):
 
 def language_profile(c):
     """Audio and subtitle languages, first choice first."""
-    if not c.get('audio') and not c.get('subtitles'):
+    foreign = c.get('foreign_subtitles')
+    if not c.get('audio') and not c.get('subtitles') and not foreign:
         return None
     name = 'Channel ' + c['name']
-    subs = {'type': 'by_language', 'languages': c['subtitles'], 'filterType': 'any', 'allowImageBased': bool(c.get('picture_subtitles')),
-            'allowExternal': True, 'preferTextBased': True} if c.get('subtitles') else {'type': 'disable'}
-    rule = {'name': name, 'rules': [{'label': name, 'condition': 'true', 'subtitleAction': subs,
-                                     'audioAction': {'type': 'by_language', 'languages': c.get('audio') or ['eng']}}]}
+    subs = lambda languages: {'type': 'by_language', 'languages': languages, 'filterType': 'any', 'allowImageBased': bool(c.get('picture_subtitles')),
+                              'allowExternal': True, 'preferTextBased': True} if languages else {'type': 'disable'}
+    sound = {'type': 'by_language', 'languages': c.get('audio') or ['eng']}
+    rule = {'name': name, 'rules': [{'label': name, 'condition': 'true', 'subtitleAction': subs(c.get('subtitles')), 'audioAction': sound}]}
+    if foreign:  # Tunarr takes the first rule that fits. Sound without a name is mostly the usual language, so it does not count as foreign
+        no = [f'!("{l}" in audio.languages)' for l in ['und', *foreign]]
+        rule['rules'].insert(0, {'label': 'No sound in ' + ' or '.join(foreign), 'condition': ' && '.join(['size(audio.languages) > 0', *no]), 'subtitleAction': subs(foreign), 'audioAction': sound})
     find = lambda: next((p['uuid'] for p in api('GET', '/stream-selection-profiles') if p['name'] == name), None)
     old = find()
     api('PUT' if old else 'POST', '/stream-selection-profiles' + (f'/{old}' if old else ''), rule)
@@ -768,8 +775,8 @@ def encoding(c):
 def apply_look(c, ch, profile):
     """Everything about a channel except its programmes and clips."""
     ch.update(name=c['name'], number=c['number'], guideFlexTitle=c['break_title'])
-    if c.get('subtitles') or c.get('audio') or not c.get('tunarr_id'):  # an adopted channel keeps what the file does not mention
-        ch['subtitlesEnabled'] = bool(c.get('subtitles'))
+    if c.get('subtitles') or c.get('foreign_subtitles') or c.get('audio') or not c.get('tunarr_id'):  # an adopted channel keeps what the file does not mention
+        ch['subtitlesEnabled'] = bool(c.get('subtitles') or c.get('foreign_subtitles'))
     if profile:
         ch['transcodeConfigId'] = profile['id']
     if c.get('icon') or c.get('logo'):

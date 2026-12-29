@@ -152,6 +152,26 @@
    ]
   },
   {
+   "id": "languages",
+   "group": "Library",
+   "name": "Choose the languages of downloads",
+   "about": "Sonarr and Radarr then refuse films and shows that have none of them. Files you have already stay.",
+   "command": [
+    "scripts/languages.py",
+    "set",
+    "{languages}"
+   ],
+   "fields": [
+    {
+     "id": "languages",
+     "label": "Languages in English, the best one first",
+     "default": "English",
+     "words": true
+    }
+   ],
+   "confirm": "This replaces the language rule in every quality profile of Sonarr and Radarr. Continue?"
+  },
+  {
    "id": "library-scan",
    "group": "Library",
    "name": "Show new titles to Tunarr",
