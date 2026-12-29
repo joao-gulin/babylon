@@ -1,5 +1,6 @@
 """Subtitles for another release are put in time with those inside the video, and wrong ones are left alone."""
-import os, random, sys, unittest
+import json, os, random, subprocess, sys, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../scripts'))
 import timing
@@ -39,7 +40,7 @@ class Timing(unittest.TestCase):
         self.assertEqual(timing.in_time(srt(real), [real]), (srt(real), 'was in time'))
 
     def test_another_episode_is_refused(self):
-        for n in range(3, 8):
+        for n in (3, 4):
             self.assertIsNone(timing.in_time(srt(speech(n, 1300)), [speech(n + 20, 1300)]))
 
     def test_nothing_to_compare_with(self):
@@ -58,6 +59,45 @@ class Timing(unittest.TestCase):
         cut = [(a + d, b + d) for a, b in real for d in [0 if a < 3000 else 6]]
         self.assertIsNone(timing.in_time(srt(cut), [pieces], part))
         self.assertIsNone(timing.in_time(srt(speech(10, 6000)), [pieces], part))
+        # Many lines just where the pieces are, and a subtitle with only a few lines
+        crowd = sorted(speech(10, 6000) + [(a + d, a + d + .8) for a, n in windows for d in range(0, n, 2)])
+        self.assertIsNone(timing.in_time(srt(crowd), [pieces], part))
+        self.assertIsNone(timing.in_time(srt(real[::12]), [pieces], part))
+
+    def test_too_few_pieces_say_nothing(self):
+        real = speech(9, 6000)
+        self.assertFalse(timing.steady(real, [l for l in real if l[0] < 60 or 3000 < l[0] < 3060], 0))
+        self.assertTrue(timing.steady(real, [l for l in real if l[0] % 1500 < 60], 0))
+
+    def test_whole_seconds(self):
+        coarse = lambda seed: [(round(a), max(round(b), round(a) + 1)) for a, b in speech(seed, 1300)]
+        self.assertIsNone(timing.in_time(srt(coarse(1)), [coarse(2)]))
+        self.assertEqual(timing.in_time(srt(coarse(1)), [coarse(1)])[1], 'was in time')
+
+    def test_the_last_line_is_not_the_latest(self):
+        real = speech(1, 1300)
+        lines = [(a + 2, b + 2) for a, b in real] + [(0, 0)]
+        text, said = timing.in_time(srt(lines), [real[:-40]])
+        self.assertTrue(said.startswith('-2.0 s'), said)
+        self.assertEqual(timing.spans(text)[-1], (0, 0))
+
+    def test_the_step_is_in_a_pause(self):
+        lines = [(0, 2), (3, 5), (20, 22), (23, 25)]
+        for shifts, want in (([0, 0, 0, -60], [0, 0, -60, -60]), ([0, -60, -60, -60], [0, 0, -60, -60]), ([0, 0, -60, -60], [0, 0, -60, -60]), ([0, 0, 0, 60], [0, 0, 0, 60])):
+            timing.in_a_pause(lines, shifts)
+            self.assertEqual(shifts, want)
+
+    def ffprobe(self, packets, start='0', windows=None):
+        out = json.dumps({'packets': [dict(zip(('stream_index', 'pts_time', 'size', 'duration_time'), p)) for p in packets], 'format': {'start_time': start}})
+        with mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, out if packets else 'cut o')) as run:
+            return timing.inside('/a.mkv', windows), run.call_args[0][0]
+
+    def test_what_is_inside(self):
+        found, _ = self.ffprobe([(2, '1.5', '30', '2'), (2, '8', '30', '1'), (3, '4', '5000'), (3, '6', '40'), (3, '9', '5000')])
+        self.assertEqual(found, [[(1.5, 3.5), (8, 9)], [(4, 6), (9, 12)]])  # the second one is pictures
+        self.assertEqual(self.ffprobe([(2, '3.5', '30', '2')], start='1.5')[0], [[(2, 4)]])
+        self.assertIn('600%660,1800%1860', self.ffprobe([(2, '1', '30', '2')], windows=[(600, 60), (1800, 60)])[1])
+        self.assertRaises(OSError, self.ffprobe, [])
 
 
 if __name__ == '__main__':

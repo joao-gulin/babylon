@@ -1,8 +1,9 @@
 """Tests that need no service: python3 -m unittest discover tests"""
-import contextlib, importlib.util, io, json, pathlib, subprocess, tempfile, unittest, urllib.error
+import contextlib, importlib.util, io, json, pathlib, subprocess, sys, tempfile, unittest, urllib.error
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
 spec = importlib.util.spec_from_file_location('subtitles', ROOT / 'scripts/subtitles.py')
 su = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(su)
@@ -105,15 +106,38 @@ class Files(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:  # better one that is a bit off than none
             self.assertEqual(self.timed(d, [None] * 3), (srt(95), 3))
         with tempfile.TemporaryDirectory() as d:  # nothing to compare with, so no more downloads either
-            self.assertEqual(self.timed(d, [None] * 3, ([], 1)), (srt(95), 1))
+            self.assertEqual(self.timed(d, [None] * 3, ([], 1)), (srt(95), 0))
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(self.timed(d, [None] * 3, OSError('away')), (srt(95), 1))
+            self.assertEqual(self.timed(d, [None] * 3, OSError('away')), (srt(95), 0))
+
+    def test_a_refused_second_download_keeps_the_first(self):
+        def ask(path, method='GET', raw=False):
+            if raw and 'n2' in path:
+                raise urllib.error.HTTPError(path, 406, 'no', {}, None)
+            return srt(95).encode() if raw else [{**sub('Film'), 'Id': 'n1'}, {**sub('Film'), 'Id': 'n2'}]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(su, 'ask', ask), mock.patch('builtins.print'), \
+                mock.patch.object(su, 'tracks', return_value=([[(1, 2)]], 1)), mock.patch.object(su.timing, 'in_time', return_value=None):
+            self.assertEqual(su.one(item(path=f'{d}/Film.mkv'), CONFIG), ('pt-BR', 'does not fit, so its times stay'))
+
+    def test_older_ones_that_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            film, file = {**item(path=f'{d}/Film.mkv'), 'Id': 'a'}, pathlib.Path(d, 'Film.por.srt')
+            file.write_text('old')
+            done = {'language': 'pt-BR', 'time': int(file.stat().st_mtime)}
+            with mock.patch.object(su, 'DONE', f'{d}/done.json'), mock.patch('builtins.print'), mock.patch('time.sleep'), mock.patch.object(su, 'tracks', side_effect=OSError('away')) as read:
+                c = {**CONFIG, 'done': {film['Path']: dict(done, time=done['time'] - 9999)}}
+                su.put_in_time([film], {}, c, 5)  # somebody changed it since
+                self.assertEqual(read.call_count, 0)
+                c['done'][film['Path']] = done
+                su.put_in_time([film], {}, c, 5)
+                su.put_in_time([film], {}, c, 5)
+                self.assertEqual((read.call_count, done['timed'], file.read_text()), (1, 'could not be read: away', 'old'))
 
     def test_older_ones_are_put_in_time_once(self):
         with tempfile.TemporaryDirectory() as d:
             film, file = item(path=f'{d}/Film.mkv'), pathlib.Path(d, 'Film.por.srt')
             file.write_text('old')
-            film['Id'], c = 'a', {**CONFIG, 'done': {f'{d}/Film.mkv': {'language': 'pt-BR', 'time': 0}}}
+            film['Id'], c = 'a', {**CONFIG, 'done': {f'{d}/Film.mkv': {'language': 'pt-BR', 'time': int(file.stat().st_mtime)}}}
             with mock.patch.object(su, 'tracks', return_value=([[(1, 2)]], 1)), mock.patch.object(su.timing, 'in_time', return_value=('new', '+1.0 s')) as asked, \
                     mock.patch.object(su, 'DONE', f'{d}/done.json'), mock.patch('builtins.print'), mock.patch('time.sleep'):
                 su.put_in_time([film], {}, c, 5, trying=True)

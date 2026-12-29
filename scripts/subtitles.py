@@ -30,7 +30,7 @@ CODES = {'pt': 'por', 'en': 'eng', 'es': 'spa', 'fr': 'fra', 'de': 'deu', 'it': 
 OLD_CODES = {'pob': 'por', 'fre': 'fra', 'ger': 'deu', 'dut': 'nld', 'cze': 'ces', 'rum': 'ron', 'gre': 'ell', 'chi': 'zho'}
 AGAIN = 14 * 86400  # a title without a subtitle, or with a second choice, is looked up again after this
 PAUSE = 8
-OLDER = 60  # so many that were there already are put in time in each run
+OLDER = 30  # so many that were there already are put in time in each run
 KINDS = {'disc': r'blu-?ray|bdrip|brrip|bdremux|remux|\bbd\b', 'web': r'web-?dl|web-?rip|\bweb\b|amzn|\bnf\b|hmax|dsnp', 'tv': r'hdtv|pdtv|dsr', 'dvd': r'dvd'}
 CUTS = r"extended|director'?s|unrated|theatrical|final[ .]cut|remastered"
 
@@ -189,7 +189,7 @@ def number(i):
 
 def tracks(item):
     """The subtitles inside the video, and how much of it they are from"""
-    if not any(s['Type'] == 'Subtitle' and not s.get('IsExternal') for s in item['MediaStreams']):
+    if not any(s['Type'] == 'Subtitle' and not s.get('IsExternal') and not s.get('IsForced') for s in item['MediaStreams']):
         return [], 1
     minutes = (item.get('RunTimeTicks') or 0) / 6e8
     if minutes < 70:
@@ -223,7 +223,16 @@ def one(item, c):
     path, had, inside = item['Path'], rank(item, c), None
     for code in c['languages'][:had]:
         first = None
-        for r, t in candidates(item, code):
+        found = candidates(item, code)
+        while True:
+            try:
+                r, t = next(found)
+            except StopIteration:
+                break
+            except (NoMore, OSError):
+                if first:
+                    break  # better the one that is here than none
+                raise
             target, mine = beside(path, code), c['done'].get(path, {}).get('language')
             if os.path.exists(target) and not (mine and beside(path, mine) == target):
                 return None, None  # somebody else's file
@@ -232,9 +241,9 @@ def one(item, c):
                     inside = tracks(item)
                 except OSError as e:
                     print(f'  Its times are not checked: {e}', flush=True)
-                    inside = [], 1
-            timed = timing.in_time(t, *inside)
-            first = first or (r, t, 'not checked')
+                    inside = None, 1
+            timed = timing.in_time(t, *inside) if inside[0] else None
+            first = first or (r, t, unsure(inside))
             if timed or not inside[0]:
                 first = (r, *timed) if timed else first
                 break
@@ -246,16 +255,24 @@ def one(item, c):
     return None, None
 
 
+def unsure(inside):
+    return 'does not fit, so its times stay' if inside[0] else 'the video could not be read' if inside[0] is None else 'nothing inside to compare with'
+
+
 def put_in_time(items, when, c, count, trying=False):
     """Those that Babylon got before it looked at the times"""
     def ours(i):
         d = c['done'].get(i.get('Path'), {})
         return beside(i['Path'], d['language']) if d.get('language') and 'timed' not in d else None
-    left = sorted((i for i in items if i.get('MediaStreams') and ours(i) and os.path.exists(ours(i))), key=lambda i: when.get(i['Id'].replace('-', ''), math.inf))
+
+    def theirs(i):  # changed by somebody since
+        return os.path.getmtime(ours(i)) > c['done'][i['Path']]['time'] + 600
+    left = sorted((i for i in items if i.get('MediaStreams') and ours(i) and os.path.exists(ours(i)) and not theirs(i)), key=lambda i: when.get(i['Id'].replace('-', ''), math.inf))
     for item in left[:count]:
-        path, said = ours(item), 'not checked'
+        path, inside = ours(item), (None, 1)
         try:
             inside = tracks(item)
+            said = unsure(inside)
             with open(path, encoding='utf-8') as f:
                 old = f.read()
             new = timing.in_time(old, *inside)
@@ -264,8 +281,7 @@ def put_in_time(items, when, c, count, trying=False):
                 if new[0] != old and not trying:
                     write(path, new[0])
         except (OSError, ValueError) as e:
-            print(f'{title(item)}: {e}', flush=True)
-            continue
+            said = f'could not be read: {e}'  # not again each hour
         print(f'{title(item)}: {said}', flush=True)
         if not trying:
             c['done'][item['Path']]['timed'] = said
@@ -297,7 +313,6 @@ def get(count):
     lock = alone()  # noqa: F841, open until the end
     c = settings()
     items, left, when = missing(c)
-    put_in_time(items, when, c, OLDER)
     left = left[:count]
     new, none, failed, told = 0, 0, 0, True
     for n, item in enumerate(left):
@@ -332,6 +347,7 @@ def get(count):
     print(f'{new} new subtitles, {none} titles without one')
     if not told:
         tell_tunarr()
+    put_in_time(items, when, c, OLDER)
 
 
 def choose(langs, no):
