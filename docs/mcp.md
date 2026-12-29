@@ -1,0 +1,34 @@
+# Let an AI assistant use Babylon
+
+Babylon can be an MCP server: Claude, or another assistant that speaks the Model Context Protocol, can then look at your TV station and use it. For example:
+
+- "Why is that film not here yet?"
+- "Make a channel with 90s action films on number 12."
+- "What is on tonight, and is anything broken?"
+- "Rebuild the cartoon channel every Sunday morning."
+
+## Connect it
+[Build the app](../README.md) first. For Claude Code, once, from the project folder:
+
+    claude mcp add --scope user babylon -- "$PWD/app/src-tauri/target/release/babylon" --mcp
+
+Other assistants: the command is `babylon` with the argument `--mcp`, over standard input and output. The app does not have to be open, and nothing is opened to the network. After building a new version, start the assistant's session again.
+
+It uses the project folder you chose in the app. `BABYLON_HOME` chooses another.
+
+## What it can do
+
+| Area | Tools |
+|---|---|
+| Look | `status`, `logs`, `whats_on`, `downloads` |
+| Library | `my_library`, `discover`, `title_details`, `request_title`, `title_progress`, `search_again` |
+| Channels | `channels`, `channel_options`, `save_channel`, `stop_channel` |
+| Automations | `automations`, `save_automation`, `switch_automation` |
+| Tasks | `tasks`, `run_task`, `task_output`, `stop_task`, `service_action` |
+
+## What keeps it safe
+- **Setup tasks, removing channels and deleting automations** are not possible here. Use the app.
+- What interrupts viewers or replaces a schedule first gives back a question, and works only when called again as confirmed. This helps a careful assistant, but it is the assistant that confirms. **Keep your assistant's own question before it runs a tool turned on** for the tools that change something.
+- Your passwords and keys are replaced by `[hidden]` in every answer, also in logs. Titles, log lines and your settings do go to the assistant, and so to the company that runs it.
+- Buttons in `catalog.local.json` can be run too, except those in the group *Setup*.
+- A task the assistant started ends when its session ends.

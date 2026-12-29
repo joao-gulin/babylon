@@ -3,6 +3,7 @@ mod activity;
 mod catalog;
 mod debrid;
 mod extras;
+mod mcp;
 mod channels;
 mod arr;
 mod prowlarr;
@@ -106,16 +107,22 @@ fn host(app: State<App>) -> Answer<system::Host> {
     Ok(host)
 }
 
+impl App {
+    fn container_action(&self, service: &str, action: &str) -> Answer<()> {
+        let id = self.service(service)?.id;
+        let args: &[&str] = match action {
+            "start" => &["docker", "compose", "up", "-d", "--no-recreate"],
+            "stop" => &["docker", "compose", "stop"],
+            "restart" => &["docker", "compose", "restart"],
+            _ => return Err(format!("Unknown action {action}")),
+        };
+        system::run(&self.root()?, 120, &[args, &[&id]].concat()).map(|_| ())
+    }
+}
+
 #[tauri::command(async)]
 fn container_action(app: State<App>, service: String, action: String) -> Answer<()> {
-    let id = app.service(&service)?.id;
-    let args: &[&str] = match action.as_str() {
-        "start" => &["docker", "compose", "up", "-d", "--no-recreate"],
-        "stop" => &["docker", "compose", "stop"],
-        "restart" => &["docker", "compose", "restart"],
-        _ => return Err(format!("Unknown action {action}")),
-    };
-    system::run(&app.root()?, 120, &[args, &[&id]].concat()).map(|_| ())
+    app.container_action(&service, &action)
 }
 
 /// Open a service's page in its own window. Its label is in no capability, so it cannot call this app.
@@ -165,20 +172,26 @@ fn service_for(kind: &str) -> &'static str {
     if kind == "tv" { "sonarr" } else { "radarr" }
 }
 
+impl App {
+    fn request_media(&self, kind: &str, id: u64, seasons: &[u64], quality: Option<u64>) -> Answer<()> {
+        let seerr = self.seerr()?;
+        let Some(profile) = quality else { return seerr.request(kind, id, seasons, None) };
+        let q = seerr.qualities(kind)?;
+        if !q.list.iter().any(|(id, _)| *id == profile) {
+            return Err("This quality no longer exists".into());
+        }
+        let arr = self.arr(service_for(kind))?;
+        let old = arr.set_quality(id, profile)?;
+        seerr.request(kind, id, seasons, Some((q.server, profile))).inspect_err(|_| {
+            if let Some(old) = old { let _ = arr.set_quality(id, old); }
+        })
+    }
+}
+
 /// quality: a number from qualities, or null for the standard one
 #[tauri::command(async)]
 fn request_media(app: State<App>, kind: String, id: u64, seasons: Vec<u64>, quality: Option<u64>) -> Answer<()> {
-    let seerr = app.seerr()?;
-    let Some(profile) = quality else { return seerr.request(&kind, id, &seasons, None) };
-    let q = seerr.qualities(&kind)?;
-    if !q.list.iter().any(|(id, _)| *id == profile) {
-        return Err("This quality no longer exists".into());
-    }
-    let arr = app.arr(service_for(&kind))?;
-    let old = arr.set_quality(id, profile)?;
-    seerr.request(&kind, id, &seasons, Some((q.server, profile))).inspect_err(|_| {
-        if let Some(old) = old { let _ = arr.set_quality(id, old); }
-    })
+    app.request_media(&kind, id, &seasons, quality)
 }
 
 /// What Sonarr or Radarr are doing for one title. since: a time like 2027-01-31T20:00:00.000Z. null: they do not have it yet.
@@ -600,6 +613,9 @@ fn logins(app: State<App>) -> Answer<HashMap<String, String>> {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        return mcp::serve();
+    }
     tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("cover", cover)
         .manage(App::default())

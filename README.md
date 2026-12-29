@@ -273,6 +273,9 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 - **Update Babylon:** `git pull`, then build again. Your own files are not touched: git ignores them.
 - **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
 
+## Use it from an AI assistant
+Babylon is also an MCP server, so Claude and other assistants can check on your station, request titles, and design channels and automations. **[docs/mcp.md](docs/mcp.md)** shows how to connect it, and what it can and cannot do.
+
 ## Settings
 **`.env`** (written by Setup, private):
 
@@ -320,7 +323,7 @@ The containers and the backup timer have names that start with `tv-`.
 ## For developers
 
     app/ui/                 the page: plain HTML, CSS and JavaScript, no packages
-    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, debrid.rs, extras.rs, prowlarr.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
+    app/src-tauri/src/      main.rs (commands), arr.rs (Sonarr and Radarr), catalog.rs, channels.rs, debrid.rs, extras.rs, mcp.rs (for AI assistants), prowlarr.rs, seerr.rs, settings.rs, system.rs, tunarr.rs
     app/src-tauri/capabilities/   which window may use which command
     catalog.json            services, tasks and timers the app shows
     channels/examples/      starting points for new channels
