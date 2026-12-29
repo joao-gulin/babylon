@@ -1,0 +1,185 @@
+# Jellyfin + Tunarr + TorBox mount. Everything sees media at /srv/media.
+services:
+  rclone:
+    image: rclone/rclone:1.76.1
+    container_name: tv-rclone
+    restart: unless-stopped
+    env_file: .env            # TORBOX_API_KEY lives here (private)
+    environment:
+      RCLONE_WEBDAV_URL: https://webdav.torbox.app
+      RCLONE_WEBDAV_VENDOR: other
+      RCLONE_WEBDAV_USER: torbox
+    devices: ["/dev/fuse"]
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor:unconfined"]
+    entrypoint: ["/bin/sh", "/mount.sh"]
+    volumes:
+      - ./scripts/mount.sh:/mount.sh:ro
+      - ./cache/rclone:/cache
+      - type: bind
+        source: /srv/media
+        target: /srv/media
+        bind: { propagation: rshared }
+
+  jellyfin:
+    image: jellyfin/jellyfin:12.4
+    container_name: tv-jellyfin
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    group_add: ["${RENDER_GID:-987}"]        # host "render" group
+    ports: ["8096:8096/tcp", "7359:7359/udp"]
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      # Default is 1G/200M, which downloads most of each TorBox episode during scans
+      JELLYFIN_FFmpeg__probesize: 50M
+      JELLYFIN_FFmpeg__analyzeduration: 20M
+    devices: ["${RENDER_DEVICE:-/dev/dri/renderD129}:${RENDER_DEVICE:-/dev/dri/renderD129}"]   # set RENDER_DEVICE in .env
+    volumes:
+      - ./config/jellyfin:/config
+      - ./cache/jellyfin:/cache
+      - type: bind
+        source: /srv/media
+        target: /srv/media
+        read_only: true
+        bind: { propagation: rslave }
+
+  tunarr:
+    image: chrisbenincasa/tunarr:2026.12.1
+    container_name: tv-tunarr
+    restart: unless-stopped
+    ports: ["8000:8000/tcp"]
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TUNARR_SESSION_CLEANUP_DELAY_SECONDS: "5"   # stop encoding a channel this soon after the last viewer leaves (default 15)
+      TUNARR_SESSION_STALENESS_MS: "20000"   # a viewer counts as gone after 20 s without asking for more (default 60000)
+      TUNARR_DISABLE_VAAPI_PAD: "true"   # the AMD chip paints the bars around wide films green; the processor paints them black
+      TUNARR_TONEMAP_ENABLED: "true"   # HDR films: convert the colours, or they look pale and grey (experimental in Tunarr)
+    devices: ["${RENDER_DEVICE:-/dev/dri/renderD129}:${RENDER_DEVICE:-/dev/dri/renderD129}"]   # an NVIDIA card is added by compose.override.yaml, see compose.nvidia.example.yaml
+    volumes:
+      - ./config/tunarr:/config/tunarr
+      - type: bind
+        source: /srv/media
+        target: /srv/media
+        read_only: true
+        bind: { propagation: rslave }
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:v3.5.2
+    container_name: tv-seerr
+    init: true
+    restart: unless-stopped
+    ports: ["5055:5055/tcp"]
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      LOG_LEVEL: info
+    volumes:
+      - ./config/seerr:/app/config
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+      retries: 3
+    security_opt: ["no-new-privileges"]
+    cap_drop: [ALL]
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:4.0.20
+    container_name: tv-sonarr
+    restart: unless-stopped
+    ports: ["8989:8989/tcp"]
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+    volumes:
+      - ./config/sonarr:/config
+      - type: bind
+        source: /srv/media
+        target: /srv/media
+        bind: { propagation: rslave }
+
+  # Movies. Same as Sonarr, but only reachable from this PC. Run scripts/setup-radarr.py config first.
+  radarr:
+    image: lscr.io/linuxserver/radarr:7.1.2
+    container_name: tv-radarr
+    restart: unless-stopped
+    ports: ["127.0.0.1:7878:7878/tcp"]
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+    volumes:
+      - ./config/radarr:/config
+      - type: bind
+        source: /srv/media
+        target: /srv/media
+        bind: { propagation: rslave }
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: tv-prowlarr
+    restart: unless-stopped
+    ports: ["127.0.0.1:9696:9696/tcp"]
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+    volumes:
+      - ./config/prowlarr:/config
+
+  # Solves Cloudflare checks for Prowlarr indexers tagged "flaresolverr". No login, so no port is published;
+  # Prowlarr reaches it at http://flaresolverr:8191. Linked by scripts/setup-prowlarr.py.
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    container_name: tv-flaresolverr
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      LOG_LEVEL: info
+    tmpfs: ["/tmp:size=1G,mode=1777"]   # browser profiles in RAM, not on disk
+
+  # Same job as FlareSolverr, for indexers tagged "trawl" in Prowlarr. No login, so no port is published;
+  # Prowlarr reaches it at http://trawl:8191. Linked by scripts/setup-prowlarr.py.
+  trawl:
+    image: ghcr.io/germondai/trawl:2.0.1
+    container_name: tv-trawl
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      SESSION_CACHE_DRIVER: memory            # no Redis needed
+      BROWSER_COLD_BOOT: "true"               # start the browser only when a request needs it
+      BROWSER_IDLE_TIMEOUT_MS: "1800000"      # and close it after 30 idle minutes
+      FLARESOLVERR_COOKIE_FALLBACK: "true"    # avoids Prowlarr's "Empty cookies returned" error
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8191/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+  # Download client for Sonarr and Radarr: sends grabs to TorBox and links the files. Run scripts/setup-decypharr.py first.
+  decypharr:
+    # cy01/blackhole:v2.7.2 plus a fix so stalled TorBox downloads are kept. To undo, put that name back here.
+    image: tv-decypharr:2.7.2-stalled
+    build: ./decypharr-patch
+    container_name: tv-decypharr
+    restart: unless-stopped
+    ports: ["127.0.0.1:8282:8282/tcp"]
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+    devices: ["/dev/fuse"]
+    cap_add: [SYS_ADMIN]
+    security_opt: ["apparmor:unconfined"]
+    volumes:
+      - ./config/decypharr:/app
+      - ./cache/decypharr:/cache
+      - type: bind
+        source: /srv/media
+        target: /srv/media
+        bind: { propagation: rshared }
