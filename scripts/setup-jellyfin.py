@@ -24,7 +24,8 @@ if not any(k['AppName']=='Tunarr' for k in api('GET','/Auth/Keys')['Items']): ap
 login['jellyfin_api_key']=next(k['AccessToken'] for k in api('GET','/Auth/Keys')['Items'] if k['AppName']=='Tunarr')
 json.dump(login,open(L,'w'),indent=1)
 e=api('GET','/System/Configuration/encoding')
-e.update(HardwareAccelerationType='vaapi',VaapiDevice=(lambda d:next((l.split('=',1)[1].strip() for l in open(ROOT+'/.env') if l.startswith('RENDER_DEVICE=')),d))('/dev/dri/renderD129'),EnableHardwareEncoding=True,EnableTonemapping=True,HardwareDecodingCodecs=['h264','hevc','mpeg2video','vc1','vp9'],EnableDecodingColorDepth10Hevc=True)
+e.update(HardwareAccelerationType='vaapi',VaapiDevice=(lambda d:next((l.split('=',1)[1].strip() for l in open(ROOT+'/.env') if l.startswith('RENDER_DEVICE=')),d))('/dev/dri/renderD129'),EnableHardwareEncoding=True,EnableTonemapping=True,HardwareDecodingCodecs=['h264','hevc','mpeg2video','vc1','vp9'],EnableDecodingColorDepth10Hevc=True,
+    EnableThrottling=True)   # a conversion pauses when it is a few minutes ahead of the viewer, instead of running at full speed to the end
 api('POST','/System/Configuration/encoding',e)
 libs=api('GET','/Library/VirtualFolders')
 if any('/srv/media/shows' in v['Locations'] for v in libs): pass
@@ -34,5 +35,5 @@ else:
     api('POST','/Library/VirtualFolders',{'LibraryOptions':{'Enabled':True,'EnableRealtimeMonitor':False,'EnableChapterImageExtraction':False,'ExtractChapterImagesDuringLibraryScan':False,
         'EnableTrickplayImageExtraction':False,'ExtractTrickplayImagesDuringLibraryScan':False,'EnableInternetProviders':True,'PreferredMetadataLanguage':'en','MetadataCountryCode':'US',
         'PathInfos':[{'Path':'/srv/media/shows'}]}},name='Shows',collectionType='tvshows',refreshLibrary='true')
-print('encoding',{k:v for k,v in api('GET','/System/Configuration/encoding').items() if k in('HardwareAccelerationType','VaapiDevice')})
+print('encoding',{k:v for k,v in api('GET','/System/Configuration/encoding').items() if k in('HardwareAccelerationType','VaapiDevice','EnableThrottling')})
 for v in api('GET','/Library/VirtualFolders'): print(v['Name'],v['Locations'])
