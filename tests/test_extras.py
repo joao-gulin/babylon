@@ -97,3 +97,13 @@ class Transfer(unittest.TestCase):
     def test_env_is_filled_not_replaced(self):
         text, device = prepare.fill('TZ=Asia/Tokyo\nPUID=\nTORBOX_API_KEY=k\nRENDER_DEVICE=/gone\n', ['/dev/null'])
         self.assertEqual(device, '/dev/null'); self.assertIn('TZ=Asia/Tokyo', text); self.assertIn('TORBOX_API_KEY=k', text); self.assertIn(f'PUID={os.getuid()}', text); self.assertEqual(text.count('RENDER_DEVICE='), 1)
+
+
+class Chips(unittest.TestCase):
+    def test_every_maker_gets_a_driver_that_fits(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n, vendor in enumerate(['0x1002', '0x8086', '0x1af4']):
+                p = os.path.join(d, f'renderD{128 + n}', 'device'); os.makedirs(p)
+                with open(p + '/vendor', 'w') as f: f.write(vendor + '\n')
+            # AMD's driver on an Intel chip cannot encode at all
+            self.assertEqual([prepare.chip(f'/dev/dri/renderD{128 + n}', d) for n in range(4)], [('AMD', 'radeonsi'), ('Intel', 'system'), ('graphics', 'system'), ('graphics', 'system')])

@@ -10,6 +10,9 @@ def read(p):
 def chips():
     """Graphics devices, NVIDIA last: this is the one Jellyfin and Tunarr use through VA-API"""
     return sorted(glob.glob('/dev/dri/renderD*'), key=lambda d: (read(f'/sys/class/drm/{os.path.basename(d)}/device/vendor') == '0x10de', d))
+def chip(device, base='/sys/class/drm'):
+    """Name of the maker, and the driver Tunarr must use. Only AMD's is named: Intel has an old and a new one, and the right one is found by itself"""
+    return {'0x1002': ('AMD', 'radeonsi'), '0x8086': ('Intel', 'system')}.get(read(f'{base}/{os.path.basename(device)}/device/vendor'), ('graphics', 'system'))
 def zone(link='/etc/localtime'):
     p = os.path.realpath(link); return p.split('/zoneinfo/', 1)[1] if '/zoneinfo/' in p else read('/etc/timezone') or 'UTC'
 
