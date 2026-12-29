@@ -9,7 +9,7 @@ async function openIndexers() {
   if (!known) { $('#knowncount').textContent = 'Reading the catalogue…'; known = await attempt('known', () => invoke('known_indexers')) || null; }
   drawKnown();
 }
-async function loadIndexers() { const l = await attempt('indexers', () => invoke('indexers')); if (l) { mine = l; drawIndexers(); for (const i of l) if (i.enable && i.wants_helper && !tested.has(i.id)) testIndexer(i.id); } }
+async function loadIndexers() { const l = await attempt('indexers', () => invoke('indexers')); if (l) { mine = l; drawIndexers(); drawKnown(); for (const i of l) if (i.enable && i.wants_helper && !tested.has(i.id)) testIndexer(i.id); } }
 function condition(i) {
   if (tested.has(i.id)) { const t = tested.get(i.id); return t === null ? ['', i.wants_helper ? 'This site checks browsers. Finding a helper that gets through…' : 'Testing…'] : t ? ['bad', t] : ['good', 'Works']; }
   if (!i.enable) return ['', 'Off'];
@@ -35,15 +35,21 @@ async function testIndexer(id) {
 }
 $('#testall').onclick = async e => { e.target.disabled = true; const ids = mine.filter(i => i.enable).map(i => i.id); for (const id of ids) tested.set(id, null); drawIndexers(); await Promise.all(ids.map(testIndexer)); e.target.disabled = false; };
 
+// Which sites of the catalogue are here already, also under another name
+function addedSites() {
+  const site = k => k.key.split('|').slice(0, 2).join('|'), many = new Map(), have = new Set(mine.map(i => i.site)), names = new Set(mine.map(i => i.name));
+  for (const k of known) many.set(site(k), (many.get(site(k)) || 0) + 1);
+  // Several entries can share one site id: then only the name tells them apart. General ones can be added again and again
+  return k => many.get(site(k)) === 1 ? have.has(site(k)) : have.has(site(k)) && names.has(k.name) && !/^Generic |^Torrent RSS Feed$/.test(k.name);
+}
 function drawKnown() {
   if (!known) { $('#knowncount').textContent = ''; return; }
   const words = $('#knownfilter').value.toLowerCase().split(/\s+/).filter(Boolean), kind = $('#knownkind').value;
-  const list = known.filter(k => (!kind || (kind === 'usenet' ? k.usenet : !k.usenet && k.privacy === kind)) && words.every(w => `${k.name} ${k.about} ${k.language}`.toLowerCase().includes(w)));
+  const added = addedSites(), list = known.filter(k => !added(k) && (!kind || (kind === 'usenet' ? k.usenet : !k.usenet && k.privacy === kind)) && words.every(w => `${k.name} ${k.about} ${k.language}`.toLowerCase().includes(w)));
   $('#knowncount').textContent = list.length > 40 ? `${list.length} found, the first 40 are shown. Search to see fewer.` : `${list.length} found`;
-  const have = new Set(mine.map(i => i.name));
   refill($('#knownlist'), ...list.slice(0, 40).map(k => {
     const b = el('button', { textContent: 'Add', onclick: () => editIndexer(null, k.key, k.name) }); b.dataset.key = k.key; b.setAttribute('aria-label', `Add ${k.name}`);
-    return el('div', { className: 'request plain' }, el('div', {}, el('b', { textContent: k.name }), have.has(k.name) ? ' (added)' : '', el('small', { textContent: k.about }), el('small', { textContent: [k.usenet ? 'Usenet' : 'Torrents', PRIVACY[k.privacy], k.language].filter(Boolean).join(' · ') })), b);
+    return el('div', { className: 'request plain' }, el('div', {}, el('b', { textContent: k.name }), el('small', { textContent: k.about }), el('small', { textContent: [k.usenet ? 'Usenet' : 'Torrents', PRIVACY[k.privacy], k.language].filter(Boolean).join(' · ') })), b);
   }));
 }
 $('#knownfilter').oninput = drawKnown; $('#knownkind').onchange = drawKnown;
@@ -76,7 +82,7 @@ async function editIndexer(id, key, name) {
     problem.textContent = ''; force.hidden = true; save.disabled = force.disabled = true; save.textContent = forced ? 'Saving…' : 'Testing, up to 3 minutes…';
     try {
       await invoke('save_indexer', { id, key, force: forced, filled: { name: title.value, enable: r.enable, priority: Number(priority.value), auto: helpers[helper.value][1] === 'auto', helper: helpers[helper.value][1] === 'auto' ? null : helpers[helper.value][1], values: Object.fromEntries(Object.entries(read).map(([n, get]) => [n, get()])) } });
-      if (turn === editTurn) d.close(); if (id) tested.delete(id); await loadIndexers(); drawKnown();
+      if (turn === editTurn) d.close(); if (id) tested.delete(id); await loadIndexers();
     } catch (e) { if (turn === editTurn) { problem.textContent = e; force.hidden = false; } }
     if (turn === editTurn) { save.disabled = force.disabled = false; save.textContent = 'Test and save'; }
   };

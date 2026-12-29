@@ -13,6 +13,8 @@ pub struct Prowlarr {
 #[derive(Serialize, Debug)]
 pub struct Indexer {
     pub id: u64,
+    /// The first two parts of the key in the catalogue. They stay the same when the user gives it another name
+    pub site: String,
     pub name: String,
     pub enable: bool,
     pub usenet: bool,
@@ -94,7 +96,10 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or("").to_string()
 }
 fn known_key(v: &Value) -> String {
-    [&v["implementation"], &v["definitionName"], &v["name"]].map(text).join("|")
+    format!("{}|{}", site(v), text(&v["name"]))
+}
+fn site(v: &Value) -> String {
+    [&v["implementation"], &v["definitionName"]].map(text).join("|")
 }
 fn secret(f: &Value) -> bool {
     let name = f["name"].as_str().unwrap_or("").to_lowercase();
@@ -219,7 +224,7 @@ impl Prowlarr {
             let number = |s: &Value, keys: &[&str]| keys.iter().filter_map(|k| s[*k].as_u64()).sum::<u64>();
             let s = list(&stats["indexers"]).find(|s| s["indexerId"] == id).unwrap_or(&Value::Null);
             Some(Indexer {
-                id, name: text(&v["name"]), enable: v["enable"] == true, usenet: v["protocol"] == "usenet", privacy: text(&v["privacy"]),
+                id, site: site(v), name: text(&v["name"]), enable: v["enable"] == true, usenet: v["protocol"] == "usenet", privacy: text(&v["privacy"]),
                 priority: v["priority"].as_u64().unwrap_or(25),
                 paused_until: list(&status).find(|s| s["indexerId"] == id).and_then(|s| s["disabledTill"].as_str()).map(String::from),
                 searches: number(s, &["numberOfQueries", "numberOfRssQueries"]), failed: number(s, &["numberOfFailedQueries", "numberOfFailedRssQueries"]),
