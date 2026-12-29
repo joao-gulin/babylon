@@ -33,6 +33,53 @@ class Settings(unittest.TestCase):
                 ch.load(name)
 
 
+class Adopting(unittest.TestCase):
+    """Settings for a channel that somebody made in Tunarr."""
+    def channel(self, **kw):
+        return {'id': 'c1', 'name': 'Old', 'number': 7, 'guideFlexTitle': 'Pause', 'transcodeConfigId': 'e', 'streamSelectionProfileId': 'p', **kw}
+
+    def read(self, lineup, programs, schedule=None, lists={}, weights={}, custom={}, profiles=[]):
+        shown = {k: {'program': {'uuid': k, **v}} for k, v in programs.items()}
+        c, notes = ch.settings_from(self.channel(), {'lineup': lineup, 'programs': shown, 'schedule': schedule}, lists, weights, custom, {'e': 'HD'}, profiles)
+        self.assertEqual(ch.check({**ch.DEFAULTS, **c}), [])
+        return c, notes
+
+    def test_films_and_breaks(self):
+        film = lambda i: {'type': 'content', 'id': i, 'duration': 100}
+        filler = lambda i, at: {'type': 'filler', 'id': 'x', 'fillerListId': i, 'fillerType': at, 'duration': 5}
+        slot = {'type': 'custom-show', 'customShowId': 's', 'order': 'shuffle', 'filler': [{'types': ['post'], 'fillerListId': 'o'}, {'types': ['pre'], 'fillerListId': 'i'}, {'types': ['mid'], 'fillerListId': 'a'}],
+                'midRoll': {'maxBreaks': 1, 'breakDurationMs': 120000, 'minProgramDurationMs': 3600000}}
+        lists = {'o': (['/m/start'], 1), 'i': (['/m/end'], 1), 't': (['/m/later'], 1), 'a': (['/m/adverts'], 9), 'p': (['/m/promos'], 4)}
+        profile = {'uuid': 'p', 'rules': [{'condition': 'true', 'audioAction': {'type': 'by_language', 'languages': ['por']}, 'subtitleAction': {'type': 'by_language', 'languages': ['eng'], 'allowImageBased': False}}]}
+        c, _ = self.read([film('a'), filler('o', 'post'), filler('t', 'post'), filler('i', 'pre'), film('b')], {'a': {'type': 'movie', 'title': 'A', 'year': 1999}, 'b': {'type': 'movie', 'title': 'B', 'year': None}},
+                         {'type': 'random', 'padMs': 600000, 'slots': [slot]}, lists, {'a': 65, 'p': 27}, {'s': [{'uuid': 'c', 'type': 'movie', 'title': 'C', 'year': 2001}]}, [profile])
+        self.assertEqual(c['movies'], {'only_listed': True, 'include': ['A (1999)', 'B', 'C (2001)']})
+        self.assertEqual(c['clips'], {'break-out': ['/m/start'], 'break-in': ['/m/end'], 'tonight': ['/m/later'], 'ads': ['/m/adverts'], 'promos': ['/m/promos']})
+        self.assertEqual((c['mix'], c['breaks'], c['start_every_minutes']), ({'ads': 65, 'promos': 27, 'bumps': 0}, {'per_program': 1, 'minutes': 2, 'only_over_minutes': 60}, 10))
+        self.assertEqual((c['tunarr_id'], c['encoding'], c['audio'], c['subtitles'], c['break_title']), ('c1', 'HD', ['por'], ['eng'], 'Pause'))
+
+    def test_shows_without_a_schedule(self):
+        episode = lambda s: {'type': 'episode', 'show': {'uuid': s, 'title': s.upper()}}
+        c, _ = self.read([{'type': 'content', 'id': 'e1', 'duration': 90}, {'type': 'content', 'id': 'e2', 'duration': 10}, {'type': 'flex', 'duration': 5}], {'e1': episode('x'), 'e2': episode('y')})
+        self.assertEqual([(g['share'], g['shows']) for g in c['groups']], [(90, ['X']), (10, ['Y'])])
+        self.assertEqual((c['kind'], c['breaks']['per_program'], c['start_every_minutes']), ('shows', 0, 30))
+
+    def test_what_is_lost_is_said(self):
+        _, notes = self.read([{'type': 'content', 'id': 'a', 'duration': 9}, {'type': 'content', 'id': 'e', 'duration': 5}],
+                             {'a': {'type': 'movie', 'title': 'A', 'year': 1}, 'e': {'type': 'episode', 'show': {'uuid': 's', 'title': 'S'}}}, {'type': 'time', 'slots': []})
+        self.assertEqual(len(notes), 2)
+
+    def test_empty_channel_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.read([{'type': 'flex', 'duration': 5}], {})
+
+    def test_groups_give_the_weights_back(self):
+        # Weights as schedule() makes them, from groups of 75 and 25
+        sizes = {'a': 60, 'b': 20, 'c': 10}
+        weights = {'a': 225, 'b': 75, 'c': 100}
+        self.assertEqual([(g['share'], g['shows']) for g in ch.group_shows(weights, sizes)], [(25, ['c']), (75, ['a', 'b'])])
+
+
 class Breaks(unittest.TestCase):
     clips = {k: [{'uuid': k, 'duration': 5}] for k in ch.FIXED}
     lists = {k: 'list-' + k for k in ch.FIXED}

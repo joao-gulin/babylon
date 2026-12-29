@@ -227,7 +227,7 @@ A break then runs like on real TV: *back in a moment*, *tonight*, ads and promos
 ## The TV guide
 ![The TV guide](docs/images/guide.png)
 
-**Channels > On air** shows every channel in Tunarr, also those not made in Babylon. **Later** moves three hours ahead. Click a programme to read about it.
+**Channels > On air** shows every channel in Tunarr, also those not made in Babylon. To change one of those, press **Edit in Babylon** under *Your channels*. **Later** moves three hours ahead. Click a programme to read about it.
 
 - **Watch** opens the channel in mpv, VLC or Celluloid, whichever is installed.
 - **Stop** ends the encoding of a channel, and asks first when somebody is watching. "Running for nobody" means the last viewer left and Tunarr has not stopped yet. It also helps when a channel keeps showing an error screen.

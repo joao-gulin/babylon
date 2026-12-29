@@ -11,9 +11,22 @@ A channel is one file: `channels/NAME.json`. The app's **Channels** page edits i
     scripts/channel.py cards saturday-cartoons    # draws the break and tonight cards
     scripts/channel.py clips saturday-cartoons    # new clips; every programme keeps its time
     scripts/channel.py tonight all                # what the nightly timer runs
+    scripts/channel.py look saturday-cartoons     # name, number, logo, sound and encoding; the schedule stays
+    scripts/channel.py adopt 5                    # a settings file for a channel that is in Tunarr already
+    scripts/channel.py restore old-channel        # an adopted channel as it was before
+    scripts/channel.py scan                       # let Tunarr read new shows and films
     scripts/channel.py remove saturday-cartoons   # out of Tunarr; your files stay
 
 **Build** makes a new schedule and replaces changes made in Tunarr's schedule editor. **Clips** does not move programmes. Build again when the library has new shows or films, or the 30 days are nearly over.
+
+## Channels from before Babylon
+The **Channels** page also lists the channels in Tunarr that have no settings file. **Edit in Babylon** (`adopt`) writes one from what Tunarr has: its shows with their share of the airtime or its list of films, the breaks, the clip folders, languages and encoding. Nothing changes in Tunarr yet. The output says what Babylon cannot copy, such as fixed hours.
+
+- **Apply look** changes the name, number, logo, sound and encoding. Every programme keeps its time.
+- **Build** makes a new schedule from the file, like for any other channel.
+- **Put back** undoes both. Before its first change, Babylon keeps the channel and its schedule in `backups/channels/`. The programmes come back; Tunarr's schedule editor starts empty.
+
+`tunarr_id` in the file ties it to the channel, so you can change the name and the number. The logo stays as it is until you give another one.
 
 ## A channel with shows
 
@@ -50,14 +63,14 @@ A channel is one file: `channels/NAME.json`. The app's **Channels** page edits i
       "start_every_minutes": 10
     }
 
-A film needs one of `genres` (an empty list means all), none of `without_genres`, and a year in the range. `include` goes past those rules, and `exclude` past everything.
+A film needs one of `genres` (an empty list means all), none of `without_genres`, and a year in the range. `include` goes past those rules, and `exclude` past everything. Two films with the same title? Write the year: `"A Film (1999)"`. With `"only_listed": true` the channel has the films in `include` and no others.
 
 ## Breaks
 
     "breaks": { "per_program": 2, "minutes": 2.5, "only_over_minutes": 15 },
     "mix": { "ads": 60, "promos": 20, "bumps": 20 }
 
-`per_program` is the number of breaks inside a programme; 0 for none. They need at least one ad, promo or bump. The time between two programmes is always filled too. `mix` is how often each kind is chosen.
+`per_program` is the number of breaks inside a programme; 0 for none. They need at least one ad, promo or bump. The time between two programmes is always filled too. `mix` is how often each kind is chosen. Inside programmes Babylon uses `ads`; `"fill": "promos"` in `breaks` chooses another kind.
 
 Every break has this order. Parts without clips are left out, and so are parts that do not fit in a short gap:
 
@@ -120,4 +133,4 @@ Under **Tasks > Commercials**, the app can download American TV commercials from
 - Watch the first evening with **Logs** open on Tunarr.
 - Each channel that someone watches is one video to encode. Tunarr also keeps going for a moment after the last viewer leaves.
 - 4K HDR films are heavy to convert. A graphics card with 4 GB of memory can run out with more than one. A 1080p version avoids it.
-- Channel numbers must be free. The builder never changes a channel that has another name.
+- Channel numbers must be free. The builder never changes a channel that has another name, unless you adopted it.

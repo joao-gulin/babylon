@@ -152,6 +152,16 @@
    ]
   },
   {
+   "id": "library-scan",
+   "group": "Library",
+   "name": "Show new titles to Tunarr",
+   "about": "Lets Tunarr read new shows and films from Jellyfin. Rebuild a channel afterwards to add them.",
+   "command": [
+    "scripts/channel.py",
+    "scan"
+   ]
+  },
+  {
    "id": "ads-fetch",
    "group": "Commercials",
    "name": "1. Download commercials",
@@ -351,6 +361,61 @@
     }
    ],
    "confirm": "This draws the break cards again and replaces the ones drawn before. Your own clips stay. Continue?"
+  },
+  {
+   "id": "channel-look",
+   "group": "Channels",
+   "name": "Apply look",
+   "about": "Name, number, logo, sound and encoding. The schedule stays.",
+   "command": [
+    "scripts/channel.py",
+    "look",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ]
+  },
+  {
+   "id": "channel-adopt",
+   "group": "Channels",
+   "name": "Edit in Babylon",
+   "about": "Writes a settings file for a channel that is in Tunarr already. Changes nothing there.",
+   "command": [
+    "scripts/channel.py",
+    "adopt",
+    "{number}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "number",
+     "label": "Channel number"
+    }
+   ]
+  },
+  {
+   "id": "channel-restore",
+   "group": "Channels",
+   "name": "Put back",
+   "about": "Puts the channel back as it was before Babylon first changed it.",
+   "command": [
+    "scripts/channel.py",
+    "restore",
+    "{name}"
+   ],
+   "hidden": true,
+   "fields": [
+    {
+     "id": "name",
+     "label": "Channel"
+    }
+   ],
+   "confirm": "Put the channel back as it was before Babylon first changed it? Its present schedule is replaced. Your settings file stays."
   },
   {
    "id": "channel-remove",
