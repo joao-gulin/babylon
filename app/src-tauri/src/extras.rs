@@ -82,12 +82,13 @@ mod tests {
 
     #[test]
     fn values_arrive_and_reasons_come_back() {
-        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("babylon-extras-{}", std::process::id()));
         fs::create_dir_all(root.join("scripts")).unwrap();
         let file = root.join("scripts/nas.py");
-        fs::write(&file, "#!/bin/sh\n[ $1 = add ] && cat && exit 0\necho progress >&2; echo reason >&2; exit 1\n").unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        // Another program makes the script: open for writing here, a program that another test starts could hold it, and then it does not run ("Text file busy")
+        let draft = root.join("draft");
+        fs::write(&draft, "#!/bin/sh\n[ $1 = add ] && cat && exit 0\necho progress >&2; echo reason >&2; exit 1\n").unwrap();
+        assert!(Command::new("install").args(["-m", "700"]).args([&draft, &file]).status().unwrap().success());
         let v = serde_json::json!({"password": "p"});
         assert_eq!(run(&root, "nas", "add", &v).unwrap(), v.to_string());
         assert_eq!(run(&root, "nas", "remove", &v).unwrap_err(), "progress\nreason");
