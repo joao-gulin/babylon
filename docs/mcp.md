@@ -30,6 +30,10 @@ It uses the project folder you chose in the app. `BABYLON_HOME` chooses another.
 
 Changing channels goes in four steps: `try_channel` shows what new settings would do and saves nothing, `save_channel` saves them, `run_task` puts them on air (also for a list of channels at once), and `check_channels` looks for faults.
 
+Answers are kept short, because an assistant pays for every word. `needs_attention` takes a `kind` and `tasks` a `group` to give only that part. `needs_attention` counts every kind first, and puts items with the same repair in one group: what stands above them is true of all of them. `tasks` leaves out fields that are empty.
+
+`status` also answers when Docker is missing or not running: `docker` then says what is wrong, and the data of the computer is still there. `logs` gives the same explanation as an error.
+
 When something looks wrong on a channel, `see_channel` plays it for some seconds and gives the assistant six pictures of it. `title_files` says which sound and subtitles a file has and which of them the channel picks.
 
 ## What keeps it safe

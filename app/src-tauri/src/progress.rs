@@ -35,11 +35,14 @@ impl Progress {
     }
 }
 
+pub fn has(program: &str) -> bool {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|d| d.join(program).is_file())
+}
+
 /// Programs that the scripts call and that are not here
 pub fn missing_tools() -> Vec<&'static str> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
     [("python3", "python3"), ("curl", "curl"), ("jq", "jq"), ("ffmpeg", "ffmpeg"), ("fc-match", "fontconfig")].into_iter()
-        .filter(|(program, _)| !std::env::split_paths(&path).any(|d| d.join(program).is_file())).map(|x| x.1).collect()
+        .filter(|(program, _)| !has(program)).map(|x| x.1).collect()
 }
 
 pub fn computer(root: &Path) -> bool {
