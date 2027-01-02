@@ -25,11 +25,19 @@ function source(name, about, [cls, text], form, buttons) {
     working = false; return done !== null;
   };
   // What happened stays readable; the page is drawn again after it
-  const after = async ok => { if (!ok) return; const text = said.textContent; const home = box.parentElement; document.activeElement?.blur(); await (home.id === 'subtitles' ? loadSubtitles : loadExtras)(); const again = [...home.querySelectorAll('.request')].find(r => r.dataset.name === name); if (again) again.querySelector('.said').textContent = text; };
+  const after = async ok => { if (!ok) return; const { textContent, className } = said; const home = box.parentElement; document.activeElement?.blur(); await ({ subtitles: loadSubtitles, experimental: loadSaveData }[home.id] || loadExtras)(); const again = [...home.querySelectorAll('.request')].find(r => r.dataset.name === name); if (again) Object.assign(again.querySelector('.said'), { textContent, className }); };
   for (const [label, act] of buttons(run, after)) { const b = el('button', { textContent: label, onclick: act }); b.setAttribute('aria-label', `${label}: ${name}`); row.append(b); }
   box.dataset.name = name;
   box.append(el('div', {}, el('b', { textContent: name }), el('small', { textContent: about }), el('span', { className: 'dot ' + cls, textContent: text }), form ? form(run, after) : '', said), row);
   return box;
+}
+// ---- save data. Drawn again after a failure too: what was done halfway can then be turned off
+async function loadSaveData() {
+  if (working) return;
+  let x; try { x = JSON.parse(await invoke('extra_action', { what: 'savedata', action: 'status', values: {} })); } catch (e) { x = { problem: String(e) }; }
+  if (!working) $('#experimental').replaceChildren(source('Save data', 'A less sharp picture and much less data: every channel at 720p and 4 Mbit/s at most. For weak Wi-Fi, and to spare your disk.',
+    x.problem ? ['bad', x.problem] : x.on ? ['good', 'On'] : ['', 'Off'], null, (run, after) => x.problem ? [] : x.on ? [['Turn off', async () => { await run('savedata', 'off'); after(true); }]]
+      : [['Turn on', async () => { if (await ask('Save data? The picture of every channel gets less sharp. Turning it off puts your settings back.')) { await run('savedata', 'on'); after(true); } }]]));
 }
 // ---- subtitles
 async function loadSubtitles() {

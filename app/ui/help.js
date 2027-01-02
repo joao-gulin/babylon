@@ -60,7 +60,7 @@ function places() {
   all.push(...(can('dashboard') ? catalog.services.filter(s => s.url).map(s => [`Open ${s.name}`, 'Server', s.about, () => openPage(s.id)]) : []), ['Show me around', 'Help', 'tour tutorial guide', startTour]);
   return all;
 }
-const SETUP_PARTS = [['Checks', 'what is missing problem'], ['Debrid services', 'torbox real-debrid api key account'], ['Subtitles', 'opensubtitles language'], ['Other sources', 'vpn mullvad qbittorrent usenet nas drive'], ['Settings', 'time zone graphics device'], ['Installation', 'install again timers nvidia'], ['Passwords', 'login sign in user name jellyfin'], ['Project folder', 'where files path']];
+const SETUP_PARTS = [['Checks', 'what is missing problem'], ['Debrid services', 'torbox real-debrid api key account'], ['Subtitles', 'opensubtitles language'], ['Other sources', 'vpn mullvad qbittorrent usenet nas drive'], ['Experimental', 'save data wifi 720p bit rate disk'], ['Settings', 'time zone graphics device'], ['Installation', 'install again timers nvidia'], ['Passwords', 'login sign in user name jellyfin'], ['Project folder', 'where files path']];
 function jump(name, title) {
   const show = () => {
     const h = [...document.querySelectorAll(`#${name} h2, #${name} h3`)].find(h => h.textContent === title); if (!h) return;

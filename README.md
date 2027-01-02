@@ -196,6 +196,9 @@ If it is at your debrid service already, use *Preview a show from your debrid fi
 ### Subtitles, optional
 Under **Setup > Subtitles** you connect an account of OpenSubtitles.com and choose the languages. Babylon then gets subtitles for the films and shows you have, what is on a channel soonest first. How channels show them: [docs/channels.md](docs/channels.md#subtitles). Many were made for another release and come too early or too late. When the video has a subtitle inside, in any language, Babylon puts the new one in time with it. For that it reads an episode whole and five minutes of a film, one title at a time.
 
+### Save data, experimental
+**Setup > Experimental > Save data** is for weak Wi-Fi, and to spare the disk. Every encoding profile in Tunarr goes down to 720p and 4 Mbit/s at most. It hardly helps the processor, because a graphics chip encodes 1080p with about the same work. Turning it off puts back what it changed, except what you changed yourself in the meantime.
+
 ### Other sources, all optional
 Under **Setup > Other sources**:
 

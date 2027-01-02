@@ -17,7 +17,7 @@ function pretend(catalog) {
   const fresh = location.search.includes('new'), nowhere = location.search.includes('nowhere'), half = location.search.includes('half');
   const names = { en: 'English', 'pt-BR': 'Portuguese (Brazil)', pt: 'Portuguese (Portugal)' };
   let subs = { names, languages: [], not_for: [], downloads: null, plugin: false, connected: false, refused: false, timer: false, running: false };
-  const calls = window.calls = [], wrong = window.wrong = [];
+  let saving = false; const calls = window.calls = [], wrong = window.wrong = [];
   addEventListener('error', e => wrong.push(`${e.message} (${e.filename.split('/').pop()}:${e.lineno})`));
   addEventListener('unhandledrejection', e => wrong.push(`${e.reason?.stack || e.reason}`));
   if (fresh) localStorage.clear(); else localStorage.stepsDone = localStorage.welcomed = '1';
@@ -38,6 +38,7 @@ function pretend(catalog) {
       subs = { ...subs, plugin: true, connected: true, timer: true, running: true, downloads: 20, languages: v.languages, not_for: v.not_for, titles: 320, have: 12, left: 290 };
       return 'Saved.';
     },
+    'savedata status': () => ({ on: saving }), 'savedata on': () => { saving = true; if (window.halfway) throw 'It did not finish'; return 'On.'; }, 'savedata off': () => { saving = false; return 'Off.'; },
     'subtitles check': () => 'The login works.',
     'subtitles disconnect': () => { subs = { ...subs, connected: false, timer: false }; return 'Disconnected.'; },
     'attention list': () => ({ items: [], notes: [] }), 'automations list': () => ({ automations: [], tasks: [], hours: [1] }), 'holidays list': () => ({ enough: 5, channels: [], holidays: [] }) };
@@ -133,6 +134,10 @@ async function test() {
   press('Change'); f = box.querySelector('form'); same('the login may stay', [f.username.required, f.first.value, f.third.value], [false, 'pt-BR', 'en']);
   f.third.value = ''; f.requestSubmit(); await until('new languages', () => window.calls.findLast(c => c[2] === 'connect')[3].languages.length === 2);
   await until('the card is drawn again', () => box.querySelector('form').hidden && !says('Working')); press('Disconnect'); await agree(); await until('it is disconnected', () => says('Not connected'));
+  const card = document.querySelector('#experimental'), turn = async (label, then) => { [...card.querySelectorAll('button')].find(b => b.textContent === label).click(); if (label === 'Turn on') await agree();
+    await until('save data: ' + then, () => card.querySelector('.dot').textContent === then && !/Working/.test(card.textContent)); };
+  same('saving data starts off', card.querySelector('.dot').textContent, 'Off'); await turn('Turn on', 'On'); await turn('Turn off', 'Off');
+  window.halfway = true; await turn('Turn on', 'On'); same('a start that failed halfway says so', card.querySelector('.said.why')?.textContent, 'It did not finish'); await turn('Turn off', 'Off');
   same('errors on the page', window.wrong, []);
   const missing = [...document.querySelectorAll('body *')].filter(e => !e.children.length && /no made-up answer/.test(e.textContent)).map(e => e.textContent);
   same('commands this test does not know yet: give them an answer in pretend()', missing, []);
