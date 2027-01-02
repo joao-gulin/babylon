@@ -298,6 +298,23 @@ class Repair(WithTunarr):
         self.assertIn('too long', self.run_it(ch.repair))
         self.assert_untouched()
 
+    def test_one_fits_and_the_other_is_too_long(self):
+        self.lose(4, uuid='new4', duration=81 * MINUTE)
+        self.lose(5, uuid='new5', duration=200 * MINUTE)
+        self.run_it(ch.repair)
+        self.assertEqual(self.airings(), [(t, 'new4' if f == 'f4' else f) for t, f in self.times])
+        self.assert_good_schedule()
+
+    def test_it_fits_in_one_place_only(self):
+        lineup = self.lineup  # the first showing of film 4 gets a long break after it
+        last = next(i for i, x in enumerate(lineup) if x.get('id') == 'f4' and x['startOffsetMs'])
+        lineup[last + 1]['duration'] += 30 * MINUTE
+        self.lose(4, uuid='new', duration=100 * MINUTE)
+        self.run_it(ch.repair)
+        ids = [f for _, f in self.airings()]
+        self.assertEqual((ids.count('new'), ids.count('f4') > 0), (1, True))
+        self.assert_good_schedule()
+
     def test_only_one_channel(self):
         self.lose(4, uuid='new')
         self.run_it(ch.repair, only='another')
