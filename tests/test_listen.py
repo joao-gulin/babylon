@@ -116,6 +116,40 @@ class Listening(unittest.TestCase):
         self.assertIsNone(li.chip('load_backend: loaded CPU backend from x'))
 
 
+class Inside(unittest.TestCase):
+    def video(self, *subs, **more):
+        x = item(**more)
+        x['MediaStreams'] += [{'Type': 'Subtitle', 'IsTextSubtitleStream': True, **s} for s in subs]
+        return x
+
+    def test_the_best_one(self):
+        eng, por = {'Language': 'eng'}, {'Language': 'por'}
+        self.assertEqual(li.inside(self.video(eng, por), CONFIG), (1, 'pt-BR'))
+        self.assertEqual(li.inside(self.video({**eng, 'Title': 'English SDH'}, eng), CONFIG), (1, 'en'))
+        self.assertEqual(li.inside(self.video({**eng, 'IsExternal': True}, {**eng, 'Title': 'SDH'}), CONFIG), (0, 'en'))
+        for bad in ({'IsForced': True}, {'IsTextSubtitleStream': False}, {'Title': 'Signs & Songs'}, {'Title': 'English (Translation Only)'}, {'Language': 'fra'}):
+            self.assertIsNone(li.inside(self.video({**eng, **bad}), CONFIG))
+
+    def test_job(self):
+        eng = {'Language': 'eng'}
+        self.assertEqual(li.job(self.video(eng), CONFIG, {}), 'copy')
+        self.assertIsNone(li.job(self.video(eng, sound=['por']), CONFIG, {}))
+        self.assertIsNone(li.job(self.video(eng, subs=['eng']), CONFIG, {}))
+
+    def test_copy_keeps_the_lines_but_no_descriptions(self):
+        text = ''.join(f'{n}\n00:0{n}:00,000 --> 00:0{n}:02,000\n<i>HANK: Hi</i> [door\nslams]\n- Bye, dawg\n\n' for n in range(1, 7))
+        with mock.patch.object(li, 'run', lambda *a: (text, '')):
+            self.assertIn('00:01:00,000 --> 00:01:02,000\nHi\n- Bye, dawg\n', li.copy({**item(), 'RunTimeTicks': 7 * 6e8}, 0))
+            self.assertIsNone(li.copy({**item(), 'RunTimeTicks': 90 * 6e8}, 0))
+
+    def test_lines_that_are_there_together_keep_their_times(self):
+        self.assertEqual(li.timing.spans(li.subtitle([(1, 5, 'a'), (1, 5, 'b'), (2, 2.5, 'c')], True)), [(1, 5), (1, 5), (2, 2.5)])
+
+    def test_it_listens_when_the_one_inside_is_not_complete(self):
+        with mock.patch.multiple(li, copy=lambda *a: None, hear=lambda *a: ('en', said('I had to make this from the sound.'))):
+            self.assertEqual(li.one(self.video({'Language': 'eng'}), 'copy', CONFIG)[2], 'made from the sound')
+
+
 class Choice(unittest.TestCase):
     def test_sound(self):
         self.assertEqual(li.sound(item(sound=['fra', 'eng']), CONFIG), (1, 'en', False))
@@ -152,7 +186,7 @@ class Choice(unittest.TestCase):
 class Run(unittest.TestCase):
     def go(self, one, watched=False, trying=False):
         kept = {}
-        with tempfile.TemporaryDirectory() as d, mock.patch.multiple(li, HEARD=d + '/heard.json', fetch=mock.DEFAULT, one=one, watched=lambda: watched, save=mock.DEFAULT, waiting=lambda c, h: [('better', item(f'/m/{n}.mkv')) for n in range(4)]) as m, \
+        with tempfile.TemporaryDirectory() as d, mock.patch.multiple(li, HEARD=d + '/heard.json', one=one, watched=lambda: watched, save=mock.DEFAULT, waiting=lambda c, h: [('better', item(f'/m/{n}.mkv')) for n in range(4)]) as m, \
                 mock.patch.object(li.shutil, 'which', lambda p: p), mock.patch.object(li.su, 'settings', lambda: CONFIG), contextlib.redirect_stdout(io.StringIO()) as out:
             try:
                 li.get(None, trying)
@@ -168,6 +202,11 @@ class Run(unittest.TestCase):
     def test_nothing_changes_while_trying_or_when_somebody_watches(self):
         self.assertEqual(self.go(lambda *a: ('en', 'text', 'good'), trying=True)[:2], ({}, 0))
         self.assertEqual(self.go(None, watched=True)[:2], ({}, 0))
+
+    def test_without_whisper_nothing_counts_as_failed(self):
+        def missing(*a):
+            raise li.NoWhisper('no')
+        self.assertEqual(self.go(missing)[:2], ({}, 0))
 
     def test_three_failures_end_it(self):
         def broken(*a):

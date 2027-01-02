@@ -564,7 +564,7 @@
   {
    "id": "babylon-listen",
    "name": "Listen for subtitles",
-   "about": "Every hour, when nobody watches: makes subtitles from the sound for titles without them, and puts back the words that others in the spoken language left out. Needs whisper.cpp and a graphics chip, and downloads 1.1 GB the first time."
+   "about": "Every hour, when nobody watches: gives titles without a separate subtitle the one inside the video, or else one made from the sound, and puts back the words that others in the spoken language left out. Listening needs whisper.cpp and a graphics chip, and downloads 1.1 GB the first time; copying needs neither."
   }
  ]
 }

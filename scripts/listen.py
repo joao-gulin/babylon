@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Subtitles from what is really said: Whisper listens to the sound, on this computer. It works beside subtitles.py, which gets the ones from OpenSubtitles.com.
+"""Subtitles from the video itself: the one inside it, or what Whisper hears in the sound, on this computer. It works beside subtitles.py, which gets the ones from OpenSubtitles.com.
 
   listen.py list        how many titles it would listen to, and which come first; changes nothing
   listen.py try [N]     listen to the next N titles and show some of the lines; changes no subtitle
   listen.py get [N]     do it for the next N titles, or go on for 40 minutes; the timer babylon-listen does this every hour
 
-A title without any subtitle gets a new one: in the language that is spoken when you chose it in Setup > Subtitles, else translated to English. Whisper translates to nothing else.
+A title without a separate subtitle gets a copy of the one inside the video, when that is text in one of your languages. Channels do not show those inside.
+Without one there, Whisper makes it: in the language that is spoken when you chose it in Setup > Subtitles, else translated to English. Whisper translates to nothing else.
 A subtitle that Babylon got in the spoken language is often shortened. It gets the words and lines that were left out, where Whisper is sure of them. The rest, and all times, stay.
 The subtitle as it was goes to backups/subtitles-before-listening/. Files that somebody else put there are never touched.
 
-It needs whisper.cpp (whisper-cli) with support for a graphics chip, and downloads a model of 1.1 GB the first time. It reads each video whole, one at a time, and waits while somebody watches."""
+Copying needs only ffmpeg. Listening needs whisper.cpp (whisper-cli) with support for a graphics chip, and downloads a model of 1.1 GB the first time. It reads each video whole, one at a time, and waits while somebody watches."""
 import bisect, difflib, hashlib, json, math, os, re, shutil, statistics, subprocess, sys, tempfile, time, urllib.request, wave
 import automation, subtitles as su, timing
 
@@ -29,6 +30,10 @@ SAME = .4          # so many words in common, or the subtitle is of something el
 WIDE, LONG, PAUSE = 42, 6, .8  # a line in characters; a subtitle in seconds; a silence that ends one
 SOUNDS = {'um', 'uh', 'uhm', 'umm', 'uhh', 'erm'}  # English only: "um" is a word in Portuguese
 STUTTERS = {'i', 'a', 'the', 'we', 'you', 'he', 'she', 'it', 'they', 'my', 'your', 'to', 'and', 'of', 'in', "i'm", "it's"}
+
+
+class NoWhisper(Exception):
+    pass
 
 
 # ---- the words
@@ -75,18 +80,24 @@ def tidy(heard, language):
     return out
 
 
-def lines(text):
-    """[(start, end, words)] of a subtitle, without descriptions of sounds and names of speakers"""
+def blocks(text):
+    """[(start, end, text)] of a subtitle, without descriptions of sounds and names of speakers"""
     out = []
     for block in re.split(r'\n\s*\n', text):
-        when, _, said = block.partition('-->')
         times = timing.spans(block)
-        said = said.partition('\n')[2]
-        said = re.sub(r'<[^>]*>|\{[^}]*\}|\[[^\]]*\]|\([^)]*\)|♪[^♪]*♪?', ' ', said)
-        said = re.sub(r'^\s*-?\s*[A-Z][A-Z .\'0-9]+:|^\s*-', ' ', said, flags=re.M).split()
-        if times and any(plain(w) for w in said):
-            out.append((*times[0], [w for w in said if plain(w)]))
+        said = block.partition('-->')[2].partition('\n')[2]
+        said = re.sub(r'<[^>]*>|\{[^}]*\}|\[[^\]]*\]|\([^)]*\)', ' ', said)
+        said = re.sub(r"^(\s*-?)\s*[A-Z][A-Z .'0-9]+:", r'\1 ', said, flags=re.M)
+        said = '\n'.join(' '.join(l.split()) for l in said.split('\n') if plain(l))
+        if times and said:
+            out.append((*times[0], said))
     return out
+
+
+def lines(text):
+    """[(start, end, words)] of what is said in a subtitle"""
+    found = [(a, b, [w for w in re.sub(r'♪[^♪]*♪?|^-', ' ', said, flags=re.M).split() if plain(w)]) for a, b, said in blocks(text)]
+    return [l for l in found if l[2]]
 
 
 def merge(heard, old):
@@ -125,7 +136,7 @@ def merge(heard, old):
 def fold(text):
     """Over two lines when it is too wide for one"""
     gaps = [m.start() for m in re.finditer(' ', text)]
-    if len(text) <= WIDE or not gaps:
+    if len(text) <= WIDE or not gaps or '\n' in text:
         return text
     at = min(gaps, key=lambda g: abs(g - len(text) / 2))
     return text[:at] + '\n' + text[at + 1:]
@@ -143,12 +154,13 @@ def group(said):
     return [(g[0][1], g[-1][2], ' '.join(w[0] for w in g)) for g in groups]
 
 
-def subtitle(found):
-    """Lines as the text of an .srt file"""
+def subtitle(found, exact=False):
+    """Lines as the text of an .srt file. exact: the times are right already, also of lines that are there together"""
     out = []
     for n, (begin, end, text) in enumerate(found):
         after = found[n + 1][0] if n + 1 < len(found) else math.inf
-        end = min(max(end, begin + max(1, len(text) / 17)), max(after - .05, begin + .2))  # time to read it
+        if not exact:
+            end = min(max(end, begin + max(1, len(text) / 17)), max(after - .05, begin + .2))  # time to read it
         out.append(f'{n + 1}\n{clock(begin)} --> {clock(end)}\n{fold(text)}\n')
     return '\n'.join(out)
 
@@ -158,9 +170,31 @@ def clock(seconds):
     return f'{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}'
 
 
+# ---- the one inside the video
+def inside(item, c):
+    """(number among the subtitles inside, language) of the best text one, or None"""
+    there = [s for s in item['MediaStreams'] if s['Type'] == 'Subtitle' and not s.get('IsExternal')]
+    good = [(n, s) for n, s in enumerate(there) if s.get('IsTextSubtitleStream') and not s.get('IsForced') and not re.search('sign|song|forced|comment|translation only', s.get('Title') or '', re.I)]
+    for l in c['languages']:
+        fit = [(bool(s.get('IsHearingImpaired') or re.search(r'\bsdh\b|\bcc\b', s.get('Title') or '', re.I)), n) for n, s in good if su.three(s.get('Language') or '') == su.three(l)]
+        if fit:
+            return min(fit)[1], l
+    return None
+
+
+def copy(item, number):
+    """Its text, or None when it is not of the whole video"""
+    out, _ = run('timeout', '1800', 'ffmpeg', '-v', 'error', '-i', item['Path'], '-map', f'0:s:{number}', '-c:s', 'srt', '-f', 'srt', '-')
+    text = subtitle(sorted(blocks(out)), True)
+    return None if su.fits(text, (item.get('RunTimeTicks') or 0) / 6e8, item['Type']) else text
+
+
 # ---- listening
 def fetch():
     """The models, the first time"""
+    for p in ('whisper-cli', 'whisper-vad-speech-segments'):
+        if not shutil.which(p):
+            raise NoWhisper(f'{p} is not installed. Babylon needs whisper.cpp to listen.')
     os.makedirs(CACHE, exist_ok=True)
     for name, (url, right) in FILES.items():
         path = f'{CACHE}/{name}'
@@ -226,12 +260,13 @@ def pack(source, target, spoken):
 
 def hear(item, track, language, translate):
     """(the language, the words). language None: Whisper finds out."""
+    fetch()
     with tempfile.TemporaryDirectory(dir=CACHE) as d:
         run('timeout', '1800', 'ffmpeg', '-v', 'error', '-i', item['Path'], '-map', f'0:a:{track}', '-ac', '1', '-ar', str(RATE), '-c:a', 'pcm_s16le', f'{d}/all.wav')
         out, log = run('timeout', '600', 'whisper-vad-speech-segments', '-vm', f'{CACHE}/{VOICES}', '-f', f'{d}/all.wav')
         graphics = chip(log)
         if graphics is None:
-            sys.exit('Whisper finds no graphics chip, and the processor alone is too slow. Install whisper.cpp with support for Vulkan or CUDA (on Arch: the package ggml-vulkan).')
+            raise NoWhisper('Whisper finds no graphics chip, and the processor alone is too slow. Install whisper.cpp with support for Vulkan or CUDA (on Arch: the package ggml-vulkan).')
         spoken = [(float(a) / 100, float(b) / 100) for a, b in re.findall(r'start = ([\d.]+), end = ([\d.]+)', out)]
         if not spoken:
             return language, []
@@ -258,11 +293,14 @@ def sound(item, c):
 
 
 def job(item, c, heard):
-    """'new', 'better' or None"""
+    """'copy', 'new', 'better' or None"""
     path = item.get('Path')
     if not path or not item.get('MediaStreams') or 'said' in heard.get(path, {}) or heard.get(path, {}).get('failed', 0) >= TRIES:
         return None
     what, has, mine = sound(item, c), su.rank(item, c), c['done'].get(path, {})
+    tongues = {su.three(s.get('Language') or 'und') for s in item['MediaStreams'] if s['Type'] == 'Audio'}
+    if has == len(c['languages']) and inside(item, c) and not (tongues and tongues <= {su.three(l) for l in c.get('not_for', [])}):
+        return 'copy'
     if not what:
         return None
     if has == len(c['languages']):
@@ -274,7 +312,7 @@ def job(item, c, heard):
 def waiting(c, heard):
     items = su.ask('/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaStreams,Path')['Items']
     left, when = [(j, i) for i in items for j in [job(i, c, heard)] if j], su.soonest()
-    return sorted(left, key=lambda x: (x[0] != 'new', when.get(x[1]['Id'].replace('-', ''), math.inf), su.title(x[1])))
+    return sorted(left, key=lambda x: (('copy', 'new', 'better').index(x[0]), when.get(x[1]['Id'].replace('-', ''), math.inf), su.title(x[1])))
 
 
 def watched():
@@ -283,6 +321,11 @@ def watched():
 
 def one(item, kind, c):
     """(the language, the subtitle or None, what was done)"""
+    if kind == 'copy':
+        number, language = inside(item, c)
+        text = copy(item, number)
+        if text or not sound(item, c):
+            return language, text, 'copied from inside the video' if text else 'the one inside the video is not complete'
     track, language, translate = sound(item, c)
     spoken, said = hear(item, track, language and language.split('-')[0], translate)
     if not language:
@@ -297,7 +340,7 @@ def one(item, kind, c):
     said = tidy(said, language.split('-')[0])
     if len(said) < 5:
         return language, None, 'hardly anything is said'
-    if kind == 'new':
+    if kind != 'better':
         return language, subtitle(group(said)), 'translated to English' if translate else 'made from the sound'
     with open(su.beside(item['Path'], language), encoding='utf-8') as f:
         both = merge(said, [(a, b, [w for w in l if plain(w) not in SOUNDS or language != 'en']) for a, b, l in lines(f.read())])
@@ -322,14 +365,11 @@ def get(count, trying=False):
         su.fcntl.flock(lock, su.fcntl.LOCK_EX | su.fcntl.LOCK_NB)
     except OSError:
         return print('It is running already')
-    for p in ('whisper-cli', 'whisper-vad-speech-segments', 'ffmpeg'):
-        if not shutil.which(p):
-            sys.exit(f'{p} is not installed. Babylon needs whisper.cpp and ffmpeg for this.')
+    if not shutil.which('ffmpeg'):
+        sys.exit('ffmpeg is not installed')
     c, heard, end, new, failed = su.settings(), su.read(HEARD), time.time() + LONGEST, 0, 0
-    left = waiting(c, heard)[:count]
-    if left:
-        fetch()
-    for kind, item in left:
+    problem = None
+    for kind, item in waiting(c, heard)[:count]:
         if time.time() > end:
             break
         if watched():
@@ -340,6 +380,9 @@ def get(count, trying=False):
             language, text, said = one(item, kind, c)
             if text and not trying and not save(item, kind, language, text):
                 said = 'got a subtitle in the meantime'
+        except NoWhisper as e:
+            problem = str(e)
+            break
         except (OSError, ValueError, KeyError) as e:
             print(f'{su.title(item)}: {e}', flush=True)
             if not trying:
@@ -347,7 +390,8 @@ def get(count, trying=False):
                 su.keep(HEARD, heard)
             failed += 1
             if failed == 3:
-                sys.exit('Three times in a row. The next run goes on from here.')
+                problem = 'Three times in a row. The next run goes on from here.'
+                break
             continue
         failed = 0
         print(f'{su.title(item)}: {language or ""} {said} ({time.time() - began:.0f} s)', flush=True)
@@ -356,7 +400,7 @@ def get(count, trying=False):
             continue
         heard[path] = {'said': said, 'time': int(time.time())}
         su.keep(HEARD, heard)
-        if text and kind == 'new':
+        if text and kind != 'better':
             new += 1
             try:
                 su.ask(f'/Items/{item["Id"]}/Refresh?metadataRefreshMode=Default&imageRefreshMode=None', 'POST')
@@ -364,12 +408,14 @@ def get(count, trying=False):
                 pass  # Jellyfin finds it at its next scan
     if new:
         su.tell_tunarr()
+    if problem:
+        sys.exit(problem)
 
 
 def main(args):
     if args == ['list']:
         left = waiting(su.settings(), su.read(HEARD))
-        print(f'{sum(k == "new" for k, _ in left)} titles without a subtitle, and {sum(k == "better" for k, _ in left)} to make more exact')
+        print(f'{sum(k == "copy" for k, _ in left)} to copy from inside the video, {sum(k == "new" for k, _ in left)} to make from the sound, and {sum(k == "better" for k, _ in left)} to make more exact')
         for kind, i in left[:10]:
             print(f'  {kind:7} {su.title(i)}')
     elif args[:1] in (['try'], ['get']) and len(args) < 3 and all(a.isdigit() for a in args[1:]):
