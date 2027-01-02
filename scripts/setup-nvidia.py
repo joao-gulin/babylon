@@ -5,7 +5,7 @@ Usage: setup-nvidia.py on      set up what is missing. Asks for your password wh
 Without an NVIDIA card it does nothing. It never installs the driver, and does not change which profile a channel uses."""
 import glob, json, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import override
+import override, savedata
 ROOT = override.ROOT
 TUNARR = os.environ.get('TUNARR_URL', 'http://localhost:8000') + '/api'; PROFILE = 'TV 1080p NVIDIA'
 OVERRIDE = override.FILE
@@ -47,7 +47,7 @@ def profile(only_card):
     if any(c['hardwareAccelerationMode'] == 'cuda' for c in have): return
     c = next((c for c in have if c['isDefault']), have[0]); new = {**c, 'name': PROFILE, 'hardwareAccelerationMode': 'cuda', 'vaapiDevice': None}
     if only_card: tunarr('PUT', '/transcode_configs/' + c['id'], new); print('Tunarr now encodes every channel on the NVIDIA card')
-    else: new.pop('id'); new['isDefault'] = False; tunarr('POST', '/transcode_configs', new); print(f'Added the profile "{PROFILE}" to Tunarr. Choose it for a channel under Channels')
+    else: new = {**savedata.original(c), **{k: new[k] for k in ('name', 'hardwareAccelerationMode', 'vaapiDevice')}}; new.pop('id'); new['isDefault'] = False; tunarr('POST', '/transcode_configs', new); print(f'Added the profile "{PROFILE}" to Tunarr. Choose it for a channel under Channels')
 
 def docker_ready():
     r = subprocess.run(['docker', 'info', '--format', '{{json .CDISpecDirs}}'], capture_output=True, text=True); return r.returncode == 0 and r.stdout.strip() not in ('[]', 'null', '')

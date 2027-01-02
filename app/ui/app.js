@@ -253,7 +253,7 @@ async function offerNvidia() {
   if (!n?.card || n.ready || n.missing.includes('driver')) return;
   localStorage.nvidiaOffered = 1; setUpNvidia();
 }
-async function loadSetup() { await Promise.all([loadDebrids(), loadSubtitles(), loadExtras(), loadChecks()]); }
+async function loadSetup() { await Promise.all([loadDebrids(), loadSubtitles(), loadExtras(), loadSaveData(), loadChecks()]); }
 async function loadChecks() {
   const s = await attempt('setup', () => invoke('setup_checks')); if (!s) return;
   $('#checks').replaceChildren(...s.checks.map(c => el('li', {}, el('span', { className: 'dot ' + (c.ok ? 'good' : 'bad'), textContent: c.ok ? `${c.name}: OK` : `${c.name}: ${c.help}` }))), ...nvidiaCheck(s.nvidia));
