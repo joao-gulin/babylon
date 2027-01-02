@@ -222,6 +222,14 @@ Without the app: enter your login in Jellyfin's plugin, then `scripts/subtitles.
 
 What is on a channel soonest comes first. Subtitles made by machines are left out, and so are those that do not fit the length or the speed of the video. A title without a good one is looked up again after two weeks. The channel needs `subtitles` above.
 
+### Subtitles from the sound
+`scripts/listen.py` uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on this computer; no sound leaves it. Install `whisper-cli` and `whisper-vad-speech-segments` with support for Vulkan or CUDA (on Arch: `whisper-cpp` and `ggml-vulkan`), choose your languages under **Setup > Subtitles**, and turn on **Listen for subtitles** under **Automation**. Without a graphics chip it stops, because the processor alone is too slow.
+
+- **Nothing was found for a title:** it gets a new subtitle in the spoken language if that is one of yours, else one translated to English. Whisper cannot translate to other languages, so a Portuguese subtitle for an English film still has to come from OpenSubtitles.com.
+- **Babylon got a subtitle in the spoken language:** words and lines that it left out come back, where Whisper is sure of them. The rest stays as it was, because Whisper is worse at slang and names. The old file goes to `backups/subtitles-before-listening/`. Files from somebody else are never changed.
+
+It reads each video whole, one at a time, for at most 40 minutes an hour, and waits while somebody watches a channel or Jellyfin. `scripts/listen.py list` shows what it would do, and `try` listens to one title without changing anything. Whisper makes mistakes, mostly with songs, shouting and several people at once.
+
 ## Tips
 - Watch the first evening with **Logs** open on Tunarr.
 - Each channel that someone watches is one video to encode. Tunarr also keeps going for a moment after the last viewer leaves.

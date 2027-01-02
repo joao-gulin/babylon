@@ -560,6 +560,11 @@
    "id": "babylon-subtitles",
    "name": "Get subtitles",
    "about": "Every hour: looks for subtitles for films and episodes without them, what is on a channel soonest first. Connect OpenSubtitles.com under Setup first."
+  },
+  {
+   "id": "babylon-listen",
+   "name": "Listen for subtitles",
+   "about": "Every hour, when nobody watches: makes subtitles from the sound for titles without them, and puts back the words that others in the spoken language left out. Needs whisper.cpp and a graphics chip, and downloads 1.1 GB the first time."
   }
  ]
 }

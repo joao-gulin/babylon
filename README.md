@@ -196,6 +196,8 @@ If it is at your debrid service already, use *Preview a show from your debrid fi
 ### Subtitles, optional
 Under **Setup > Subtitles** you connect an account of OpenSubtitles.com and choose the languages. Babylon then gets subtitles for the films and shows you have, what is on a channel soonest first. How channels show them: [docs/channels.md](docs/channels.md#subtitles). Many were made for another release and come too early or too late. When the video has a subtitle inside, in any language, Babylon puts the new one in time with it. For that it reads an episode whole and five minutes of a film, one title at a time.
 
+**Listen for subtitles**, a built-in job under **Automation**, goes further: Whisper listens to the sound on your own computer. A title for which nothing was found gets a subtitle in the spoken language, or in English when you did not choose that language. One that Babylon got in the spoken language gets back the words it left out. It needs a graphics chip with about 2 GB of free memory. See [docs/channels.md](docs/channels.md#subtitles-from-the-sound).
+
 ### Save data, experimental
 **Setup > Experimental > Save data** is for weak Wi-Fi, and to spare the disk. Every encoding profile in Tunarr goes down to 720p and 4 Mbit/s at most. It hardly helps the processor, because a graphics chip encodes 1080p with about the same work. Turning it off puts back what it changed, except what you changed yourself in the meantime.
 
@@ -284,7 +286,7 @@ Still stuck? Open an issue with the output of the health check and the lines fro
 - **Restore:** `docker compose down`, unpack the archive over the project folder (`tar --zstd -xf backups/NAME.tar.zst`), then `docker compose up -d`.
 - **Update the servers:** change the version numbers in `compose.yaml`, then run *Start everything*. Make a backup first, and read the server's release notes.
 - **Update Babylon:** `git pull`, then build again. Your own files are not touched: git ignores them.
-- **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer babylon-repair.timer babylon-subtitles.timer babylon-episodes.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
+- **Uninstall:** `docker compose down`, delete your automations in the app, remove the timers (`systemctl --user disable --now tv-backup.timer babylon-tonight.timer babylon-repair.timer babylon-subtitles.timer babylon-listen.timer babylon-episodes.timer`), then delete the project folder and `/srv/media`. This deletes your settings and clips.
 
 ## Use it from an AI assistant
 Babylon is also an MCP server, so Claude and other assistants can check on your station, request titles, and design channels and automations. **[docs/mcp.md](docs/mcp.md)** shows how to connect it, and what it can and cannot do.
