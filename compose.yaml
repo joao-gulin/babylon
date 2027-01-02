@@ -131,7 +131,7 @@ services:
       TZ: ${TZ:-Europe/Lisbon}
       SESSION_CACHE_DRIVER: memory            # no Redis needed
       BROWSER_COLD_BOOT: "true"               # start the browser only when a request needs it
-      BROWSER_IDLE_TIMEOUT_MS: "1800000"      # and close it after 30 idle minutes
+      BROWSER_IDLE_TIMEOUT_MS: "300000"       # and close it after 5 idle minutes: open, it holds 450 MB or more
       FLARESOLVERR_COOKIE_FALLBACK: "true"    # avoids Prowlarr's "Empty cookies returned" error
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8191/health"]
