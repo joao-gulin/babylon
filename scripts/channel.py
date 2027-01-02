@@ -977,11 +977,12 @@ def lost_programmes(jellyfin, only=None):
     return out
 
 
-def swap_in_list(show, swaps):
-    """A film channel plays from a list in Tunarr: the new files take the places of the old ones there. Returns {id: place}."""
+def swap_in_list(show, swaps, used):
+    """A film channel plays from a list in Tunarr: the new files take the places of the old ones there. used: what the schedule still plays. Returns {id: place}."""
     now = [{'uuid': x['id'], 'duration': x['duration']} for x in api('GET', f'/custom-shows/{show}/programs')]
     have = {p['uuid'] for p in now}
     new = [swaps[p['uuid']] if p['uuid'] in swaps and swaps[p['uuid']]['uuid'] not in have else p for p in now]
+    new += [p for p in now if p['uuid'] in swaps and p['uuid'] in used and p not in new]  # too long for some places, so the old one stays there
     if new != now:
         name = next(x['name'] for x in api('GET', '/custom-shows') if x['id'] == show)
         save_list('custom-shows', name, new)
@@ -1021,9 +1022,11 @@ def repair(dry=False, only=None):
         os.makedirs(BACKUPS, exist_ok=True)
         with open(f'{BACKUPS}/before-repair-{ch["id"]}.json', 'w') as f:
             json.dump({'startTime': ch['startTime'], 'lineup': lineup}, f)
+        used = {x['id'] for x in new if repeats.is_programme(x)}
+        swaps = {i: p for i, p in swaps.items() if p['uuid'] in used}
         ours = {p['uuid'] for p in swaps.values()}
-        places = {show: swap_in_list(show, swaps) for show in {x['customShowId'] for x in new if x['type'] == 'custom' and x['id'] in ours}}
-        new = [{**x, 'index': places[x['customShowId']].get(x['id'], x.get('index'))} if x['type'] == 'custom' and x['id'] in ours else x for x in new]
+        places = {show: swap_in_list(show, swaps, used) for show in {x['customShowId'] for x in new if x['type'] == 'custom' and x['id'] in ours}}
+        new = [{**x, 'index': places[x['customShowId']].get(x['id'], x.get('index'))} if x['type'] == 'custom' and x['customShowId'] in places else x for x in new]
         api('POST', f'/channels/{ch["id"]}/programming', {'type': 'manual', 'append': False, 'lineup': new})
         print(f'  {count} showings changed; every start time stayed')
         changed = True
