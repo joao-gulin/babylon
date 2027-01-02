@@ -1,0 +1,6 @@
+[Unit]
+Description=Babylon: listen for subtitles
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=@ROOT@/scripts/listen.py get

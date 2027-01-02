@@ -1,0 +1,7 @@
+[Unit]
+Description=Babylon: listen for subtitles, every hour
+[Timer]
+OnBootSec=40min
+OnUnitInactiveSec=1h
+[Install]
+WantedBy=timers.target
